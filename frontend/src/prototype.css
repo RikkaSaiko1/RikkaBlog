@@ -137,6 +137,10 @@ img {
   z-index: 40;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--paper) 92%, transparent);
+  /* sticky + backdrop-filter 会被页面任意一处重绘连带重算模糊快照，切歌时
+     表现为顶栏闪一下。will-change 把它提升为独立合成层，下游重绘不再波及。
+     不能用 contain: paint —— 那会裁掉溢出的账户下拉菜单。 */
+  will-change: backdrop-filter;
   backdrop-filter: blur(14px);
 }
 
@@ -385,6 +389,7 @@ img {
   background: transparent;
   color: var(--ink);
   font-size: 14px;
+  white-space: nowrap;
   font-weight: 800;
   transition: 180ms ease;
 }
@@ -774,6 +779,39 @@ img {
   gap: 16px;
   margin-top: 28px;
 }
+/* 评论作者行：昵称 + 身份徽章（管理员显示站长 / 普通用户） */
+.comment-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.comment-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font: 700 10px/1.4 var(--font-mono);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.comment-badge.up {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* 管理员徽章：绿色（teal），与站长珊瑚色区分 */
+.comment-badge.admin {
+  border-color: var(--teal);
+  color: var(--teal);
+  background: var(--teal-soft);
+}
+
 
 .result-card,
 .moment-card,
@@ -1194,12 +1232,42 @@ kbd { padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; color
   border-radius: 999px;
   background: var(--teal-soft);
   color: var(--teal);
+  white-space: nowrap;
   font: 800 10px/1 var(--font-mono);
 }
 .status::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ""; }
 .status.draft,
 .status.hidden,
-.status.banned { background: var(--paper-2); color: var(--muted); }
+.status.banned { background: var(--paper-2); color: var(--muted); border: 1px solid var(--line); }
+/* 动作徽章配色：破坏性操作=红，提权/恢复=绿（沿用主题变量，暗色下同样可见） */
+.status.danger { background: var(--accent-soft); color: var(--accent); }
+.status.success { background: var(--teal-soft); color: var(--teal); }
+/* 评论内容分类标签：与 .status 同款主题变量配色（骂人=accent 红，广告=yellow 琥珀，正常=teal 绿） */
+.status.cat-insult { background: var(--accent-soft); color: var(--accent); }
+.status.cat-ad { background: color-mix(in srgb, var(--yellow) 18%, transparent); color: var(--yellow); }
+.status.cat-normal { background: var(--teal-soft); color: var(--teal); }
+/* 举报裁定结果标签：与 .status 徽章同尺寸，已屏蔽=红、已驳回=绿（沿用主题变量，暗色下同样可见） */
+.status.res-confirmed { background: var(--accent-soft); color: var(--accent); }
+.status.res-dismissed { background: var(--teal-soft); color: var(--teal); }
+/* 审核来源等元信息标签：中性灰、无圆点（描边保证暗色下轮廓可见），内边距各减1px补偿描边，整体尺寸与状态标签一致 */
+.status.meta {
+  padding: 4px 7px;
+  background: var(--paper-2);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+.status.meta::before { display: none; }
+
+/* 状态单元格内的标签两列方格排列：短标签并排，审核来源长标签在网格外独占一行，避免拉伸列宽 */
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 4px 6px;
+  justify-content: start;
+  align-items: center;
+}
+.status-grid .status { justify-self: start; }
+.status-grid + .status.meta { margin-top: 4px; }
 .status.warn { background: var(--accent-soft); color: var(--accent); }
 
 .form-stack { display: grid; gap: 18px; }
@@ -1339,6 +1407,14 @@ kbd { padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; color
   --glass-strong: rgb(12 21 43 / 78%);
   --glass-border: rgb(223 234 255 / 20%);
   --glass-highlight: rgb(255 255 255 / 12%);
+  /* 玻璃卡片内控件的实色底：不能用半透明，否则每次交互都要重算 backdrop 快照。
+     取值为 --glass 与其下方深色底混合后的近似实色，保证视觉上与原来一致。 */
+  --control: #16203a;
+  --control-hover: #243254;
+  --control-track: #26314f;
+  /* 顶栏（sticky + backdrop-filter）的实色底：固定模糊基底，避免背后内容
+     一变整块模糊结果就跳。取 --glass-strong 与深色纸底混合后的近似实色。 */
+  --header-base: #0e1730;
   --glass-shadow: 0 26px 80px rgb(0 5 24 / 36%);
   --shadow: var(--glass-shadow);
   --font-display: "SF Pro Rounded", "PingFang SC", "Microsoft YaHei", ui-rounded, sans-serif;
@@ -1356,11 +1432,16 @@ kbd { padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; color
   --accent: #d94778;
   --accent-soft: rgb(255 205 222 / 52%);
   --teal: #167d84;
+  --yellow: #a9740f;
   --teal-soft: rgb(176 235 234 / 50%);
   --glass: rgb(245 249 255 / 80%);
   --glass-strong: rgb(249 252 255 / 93%);
   --glass-border: rgb(255 255 255 / 88%);
   --glass-highlight: rgb(255 255 255 / 80%);
+  --control: #e4edff;
+  --control-hover: #d3e0fb;
+  --control-track: #c3d3f2;
+  --header-base: #eaf2ff;
   --glass-shadow: 0 22px 64px rgb(35 54 100 / 16%);
 }
 
@@ -1394,7 +1475,11 @@ body::before {
 
 .site-header {
   border-color: var(--glass-border);
-  background: linear-gradient(120deg, var(--glass-strong), color-mix(in srgb, var(--glass) 72%, transparent));
+  /* 渐变只是 background-image，background-color 会被简写重置为透明；顶栏没有
+     不透明底色时，背后内容一变（切歌）整块模糊结果就跟着跳、看着像闪一下。
+     这里补一层实色底把模糊基底固定住。 */
+  background-color: var(--header-base);
+  background-image: linear-gradient(120deg, var(--glass-strong), color-mix(in srgb, var(--glass) 72%, transparent));
   box-shadow: 0 12px 42px rgb(1 6 25 / 18%);
   backdrop-filter: blur(28px) saturate(165%);
 }
@@ -1474,6 +1559,568 @@ body::before {
   box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
   backdrop-filter: blur(30px) saturate(155%);
 }
+/* Hero 与音乐播放器的双栏布局：列宽与下方 feature-grid 保持一致，
+   使左栏与左上大卡片同宽、右栏与右侧小卡片同宽，且两栏等高对齐 */
+.hero-row {
+  display: grid;
+  /* 两栏等高对齐。右栏的错误提示是绝对定位、不占布局高度，
+     所以它出现/消失都不会改变右栏高度，stretch 也就不会带着左栏一起跳。 */
+  align-items: stretch;
+  margin: 20px 0 60px;
+  gap: 24px;
+  grid-template-columns: 1.2fr 0.8fr;
+}
+
+.hero-row .hero {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  padding-top: clamp(32px, 3.4vw, 46px);
+  padding-bottom: clamp(32px, 3.4vw, 46px);
+}
+
+/* 右栏：天气卡片在上、音乐播放器在下，整体贴左栏底部对齐 */
+.hero-aside {
+  display: grid;
+  align-content: end;
+  gap: 16px;
+}
+
+/* 玻璃层单独放在伪元素上：backdrop-filter 会让「它自身及所有后代」共用一个
+   backdrop 根，后代任何重绘（切歌、拖音量改 state）都要重算整张模糊快照，
+   在 Electron 里表现为卡片外闪出一层未裁剪的模糊矩形。把玻璃抽到 ::after
+   后，控件不再属于 backdrop 根的重算范围，闪烁消失而外观不变。 */
+.music-player {
+  position: relative;
+  display: grid;
+  gap: 18px;
+  padding: 22px 24px 24px;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  border-radius: 28px;
+  isolation: isolate;
+}
+
+.music-player::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(145deg, rgb(255 255 255 / 11%), transparent 48%),
+    var(--glass);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+  backdrop-filter: blur(24px) saturate(155%);
+  content: "";
+  pointer-events: none;
+}
+
+.music-player::before {
+  position: absolute;
+  top: -60px;
+  left: -50px;
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(242 111 165 / 26%), transparent 68%);
+  content: "";
+  pointer-events: none;
+}
+
+.music-player > * {
+  position: relative;
+  z-index: 1;
+}
+
+.music-player-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.music-player-cover {
+  display: grid;
+  width: 64px;
+  height: 64px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--glass-border);
+  border-radius: 18px;
+  background: rgb(255 255 255 / 10%);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  font-size: 22px;
+  overflow: hidden;
+}
+
+.music-player-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.music-player-meta {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.music-player-meta strong {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.music-player-meta small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.music-player-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.music-player-time {
+  min-width: 34px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.music-player-time:last-child {
+  text-align: right;
+}
+
+.music-player input[type="range"] {
+  width: 100%;
+  height: 4px;
+  flex: 1;
+  appearance: none;
+  border-radius: 999px;
+  background: var(--control-track);
+  cursor: pointer;
+}
+
+.music-player input[type="range"]::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  appearance: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.music-player input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.music-player input[type="range"]:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.music-player-controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  /* 避开在 🔊 / ⏭ 图标上按下拖动时触发的文本选区蓝底 */
+  user-select: none;
+}
+
+.music-player-toggle {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--glass-border);
+  border-radius: 50%;
+  background: linear-gradient(145deg, rgb(124 140 255 / 88%), rgb(242 111 165 / 86%));
+  box-shadow: 0 10px 26px rgb(1 7 29 / 32%), inset 0 1px 0 var(--glass-highlight);
+  color: white;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+/* 卡片带 backdrop-filter，祖先内的子元素一旦改动半透明背景或 filter，
+   浏览器就要重算整张 backdrop 快照，在 Electron（VS Code 集成浏览器）里
+   表现为控件旁闪出一层未裁剪的模糊矩形。所以控件交互态一律用不透明实色 +
+   描边/阴影传达反馈，不要用 filter 或半透明背景。 */
+.music-player-toggle:hover {
+  background: linear-gradient(145deg, rgb(160 172 255), rgb(250 143 189));
+  box-shadow: 0 12px 30px rgb(140 124 255 / 42%), inset 0 1px 0 var(--glass-highlight);
+  transform: scale(1.05);
+}
+
+.music-player-toggle:active {
+  transform: scale(0.97);
+}
+
+.music-player-skip {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  color: var(--ink);
+  font-size: 15px;
+  cursor: pointer;
+  border: 1px solid var(--glass-border);
+  border-radius: 50%;
+  background: var(--control);
+  transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.music-player-skip:hover {
+  border-color: var(--ink);
+  background-color: var(--control-hover);
+  transform: scale(1.05);
+}
+
+.music-player-skip:active {
+  transform: scale(0.96);
+}
+
+.music-player-volume {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.music-player-mute {
+  position: relative;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  font-size: 19px;
+  color: var(--ink);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  transition: color 0.15s ease;
+}
+
+/* 纯图标按钮：hover 只改颜色，背景保持透明。
+   一旦在这里改变背景（哪怕半透明），backdrop-filter 祖先就要重算快照而闪烁。 */
+.music-player-mute:hover {
+  color: var(--accent);
+}
+
+.music-player-mute[aria-pressed="true"] {
+  color: var(--muted);
+}
+
+/* 两个图标都渲染出来、靠 CSS 切换 display，不靠 React 换组件：
+   display 切换只重绘这一个 19px 的小格，而换组件要卸载/重挂整棵 SVG 树。
+   选择器必须带 .music-player-mute 祖先形成两级：MUI 会给 svg 注入自己的单类
+   样式（.css-xxx { display: inline-block }），单类选择器压不过它，结果两个
+   图标同时显示、静音状态看起来永远不变。 */
+.music-player-mute .music-player-mute-on,
+.music-player-mute .music-player-mute-off {
+  display: none;
+  grid-area: 1 / 1;
+}
+
+.music-player-mute[aria-pressed="false"] .music-player-mute-on {
+  display: block;
+}
+
+.music-player-mute[aria-pressed="true"] .music-player-mute-off {
+  display: block;
+}
+
+.music-player-volume input[type="range"] {
+  flex: 1;
+}
+
+/* 错误提示绝对定位在卡片底部，不占据布局高度：
+   它一出现就会撑高卡片、连带左栏 hero 一起跳动。 */
+.music-player-error {
+  position: absolute;
+  right: 24px;
+  bottom: 6px;
+  left: 24px;
+  margin: 0;
+  color: #ffb4c8;
+  font-size: 12px;
+}
+
+/* 与 feature-grid（1120px）同步塌为单列，保证左栏始终与下方文章卡片同宽 */
+@media (max-width: 1120px) {
+  .hero-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .music-player-toggle,
+  .music-player-skip {
+    transition: none;
+  }
+
+  .music-player-toggle:hover,
+  .music-player-toggle:active,
+  .music-player-skip:hover,
+  .music-player-skip:active {
+    transform: none;
+  }
+}
+
+/* 天气卡片：与音乐播放器同一套玻璃拟态，尺寸更紧凑，放在播放器上方 */
+.weather-card {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  border-radius: 24px;
+  background:
+    linear-gradient(145deg, rgb(255 255 255 / 11%), transparent 48%),
+    var(--glass);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+  backdrop-filter: blur(24px) saturate(155%);
+}
+
+.weather-card::before {
+  position: absolute;
+  top: -50px;
+  right: -40px;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(113 216 255 / 22%), transparent 68%);
+  content: "";
+  pointer-events: none;
+}
+
+.weather-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* 按天气类型换光晕：晴暖、云冷、雨青、雪白、雾灰，纯装饰不影响文字对比 */
+.weather-card.is-sunny::before {
+  background: radial-gradient(circle, rgb(255 197 122 / 30%), transparent 68%);
+}
+
+.weather-card.is-cloudy::before {
+  background: radial-gradient(circle, rgb(140 169 255 / 24%), transparent 68%);
+}
+
+.weather-card.is-rainy::before {
+  background: radial-gradient(circle, rgb(109 228 224 / 26%), transparent 68%);
+}
+
+.weather-card.is-snowy::before {
+  background: radial-gradient(circle, rgb(226 240 255 / 28%), transparent 68%);
+}
+
+.weather-card.is-hazy::before {
+  background: radial-gradient(circle, rgb(176 190 214 / 26%), transparent 68%);
+}
+
+.weather-card-main {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 12px;
+}
+
+.weather-card-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+}
+
+.weather-card-glyph {
+  font-size: 30px;
+  line-height: 1;
+}
+
+.weather-card-temp {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  gap: 8px;
+}
+
+.weather-card-temp strong {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+/* 天气状况：紧跟温度同一行，颜色加深以示强调；过长时省略而非撑破卡片 */
+.weather-card-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.weather-card-location {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.weather-card-meta {
+  display: grid;
+  margin: 0;
+  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-top: 12px;
+  border-top: 1px solid var(--glass-border);
+}
+
+.weather-card-meta div {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.weather-card-meta dt {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.weather-card-meta dd {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.weather-card-loading,
+.weather-card-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 62px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* GPS 精确定位入口：默认藏在 hover 出的细条里，鼠标移入才出现，
+   不占常驻空间也不打扰；已授权过的用户想切回 IP 定位也有按钮可用。 */
+.weather-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.weather-card-precise {
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.weather-card:hover .weather-card-precise,
+.weather-card-precise:focus-visible {
+  opacity: 1;
+}
+
+.weather-card-precise:hover {
+  border-color: var(--glass-border);
+  color: var(--accent);
+}
+
+.weather-card-precise:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+/* 定位中与失败都要强制可见：这两个状态本身就是给用户的反馈，
+   不能沿用默认的 hover 才出现，否则点了没反应、失败也无从得知 */
+.weather-card-precise:disabled[aria-busy="true"],
+.weather-card-precise.is-failed {
+  opacity: 1;
+}
+
+.weather-card-precise.is-failed {
+  border-color: var(--glass-border);
+  color: var(--muted);
+}
+
+.weather-card-locate-failed {
+  align-self: center;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.weather-card-empty {
+  justify-content: space-between;
+}
+
+.weather-card-empty small {
+  font-size: 12px;
+}
+
+.weather-card-spinner {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid rgb(255 255 255 / 20%);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: weather-spin 0.9s linear infinite;
+}
+
+@keyframes weather-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .weather-card-spinner {
+    animation-duration: 3s;
+  }
+}
+
 
 .hero::before {
   position: absolute;
@@ -2572,21 +3219,30 @@ body::before {
 .activity-list strong { color: #f1f4fc; font-size: 11px; }
 .activity-list small { color: #667492; font-size: 9px; }
 
-.system-card { margin-top: 14px; padding: 23px; border-radius: 19px; background: linear-gradient(130deg, rgb(31 46 88 / 84%), rgb(13 23 47 / 90%)); }
+/* 夜间模式下 surface-strong 是深色变量，卡片文字需显式使用亮色（浅色主题在下方有独立覆盖） */
+.system-card { margin-top: 14px; padding: 23px; border-radius: 19px; color: #f1f4fc; background: linear-gradient(130deg, rgb(31 46 88 / 84%), rgb(13 23 47 / 90%)); }
+.system-card p { color: #a5b2cc; }
 .system-card h2 { font-size: 24px; }
 .system-card h2 i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border-radius: 50%; background: #65e2aa; box-shadow: 0 0 13px #65e2aa; }
-.system-meta div { border-radius: 12px; background: rgb(4 10 26 / 18%); }
+.system-meta div { border-radius: 12px; border-color: rgb(223 234 255 / 14%); background: rgb(255 255 255 / 6%); }
 
 .system-usage { display: grid; gap: 12px; margin-top: 18px; }
 .usage-item-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 6px; }
-.usage-item-head span { color: color-mix(in srgb, var(--surface-strong) 72%, transparent); font: 800 10px/1 var(--font-mono); letter-spacing: .08em; }
+.usage-item-head span { color: #8fa0bf; font: 800 10px/1 var(--font-mono); letter-spacing: .08em; }
 .usage-item-head strong { font: 700 12px/1 var(--font-mono); }
 .usage-track { height: 6px; border-radius: 999px; background: rgb(255 255 255 / 12%); overflow: hidden; }
 .usage-fill { display: block; height: 100%; border-radius: 999px; background: #65e2aa; transition: width 500ms ease; }
 .usage-fill.warn { background: #ffd27a; }
 .usage-fill.danger { background: #ff8cae; }
-.usage-empty { color: color-mix(in srgb, var(--surface-strong) 62%, transparent); font-size: 12px; line-height: 1.7; }
+.usage-empty { color: #a5b2cc; font-size: 12px; line-height: 1.7; }
 .usage-empty code { padding: 1px 5px; border-radius: 6px; background: rgb(255 255 255 / 10%); font: 700 11px/1.6 var(--font-mono); }
+/* 举报审核面板点击序号跳转到「全部评论」对应行时的闪烁高亮 */
+@keyframes admin-row-flash {
+  0%, 30% { background-color: rgb(255 210 122 / 26%); }
+  100% { background-color: transparent; }
+}
+.admin-row-flash { animation: admin-row-flash 1.8s ease-out; }
+
 
 .config-intro {
   display: flex;
@@ -2628,6 +3284,53 @@ body::before {
 .field input:focus,
 .field textarea:focus,
 .field select:focus { border-color: rgb(137 149 255 / 55%); box-shadow: 0 0 0 3px rgb(121 133 255 / 10%); }
+/* 设置页 MUI 下拉（FieldSelect）：背景/边框/阴影逐字对齐原生 .field input，铺满字段宽度 */
+.field .MuiOutlinedInput-root {
+  background: rgb(4 10 24 / 34%);
+  color: var(--ink);
+  border-radius: 11px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 6%);
+}
+.field .MuiOutlinedInput-notchedOutline { border-color: rgb(208 222 255 / 12%); }
+.field .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline { border-color: rgb(208 222 255 / 12%); }
+.field .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline { border-color: rgb(137 149 255 / 55%); }
+[data-theme="light"] .field .MuiOutlinedInput-root {
+  background: rgb(248 251 255 / 78%);
+  color: var(--admin-text);
+  box-shadow: inset 0 1px 0 white;
+}
+[data-theme="light"] .field .MuiOutlinedInput-notchedOutline { border-color: var(--line); }
+[data-theme="light"] .field .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline { border-color: rgb(137 149 255 / 55%); }
+
+/* MUI 下拉菜单弹层（FieldSelect 展开项）：与 .model-picker-panel 同款主题（不透明、贴合主题）；
+   脱离 .field 容器渲染故全局命中，important 压过 MUI 运行时注入的 palette.background.paper */
+.MuiPaper-root.MuiMenu-paper {
+  background: #0b1326 !important;
+  background-image: none !important;
+  opacity: 1 !important;
+  color: var(--ink) !important;
+  border: 1px solid rgb(208 222 255 / 12%) !important;
+  border-radius: 11px !important;
+  box-shadow: 0 18px 42px rgb(2 6 18 / 55%) !important;
+  backdrop-filter: none !important;
+}
+.MuiMenuItem-root { color: inherit !important; border-radius: 8px; }
+.MuiMenuItem-root.Mui-selected,
+.MuiMenuItem-root[aria-selected="true"] { background: rgb(124 136 255 / 10%) !important; color: #aeb7ff !important; font-weight: 700; }
+.MuiMenuItem-root.Mui-selected.Mui-focusVisible,
+.MuiMenuItem-root:hover { background: rgb(124 136 255 / 12%) !important; }
+[data-theme="light"] .MuiPaper-root.MuiMenu-paper {
+  background: #fff !important;
+  color: var(--admin-text) !important;
+  border-color: var(--admin-border) !important;
+  box-shadow: 0 18px 42px rgb(15 23 42 / 18%) !important;
+}
+[data-theme="light"] .MuiMenuItem-root.Mui-selected,
+[data-theme="light"] .MuiMenuItem-root[aria-selected="true"] { background: rgb(124 136 255 / 8%) !important; color: #5a67f0 !important; }
+[data-theme="light"] .field .MuiMenuItem-root.Mui-selected,
+[data-theme="light"] .field .MuiMenuItem-root[aria-selected="true"] { background: rgb(124 136 255 / 12%); color: #5a67f0; }
+[data-theme="light"] .field .MuiMenuItem-root.Mui-selected.Mui-focusVisible,
+[data-theme="light"] .field .MuiMenuItem-root:hover { background: rgb(124 136 255 / 8%); }
 .field-help { color: #667593; font-size: 9px; line-height: 1.5; }
 
 /* 模型选择：▾ 按钮内嵌在输入框右侧，下拉面板固定在输入框正下方（fixed 定位逃出卡片裁剪），限高滚动。
@@ -2813,6 +3516,64 @@ body::before {
   justify-content: flex-end;
   margin: 0 0 14px;
 }
+/* 长表单的浮动保存按钮：固定在右下角，滚动全程可见且不遮挡内容 */
+.config-save-row.sticky {
+  position: fixed;
+  right: 26px;
+  bottom: 26px;
+  z-index: 60;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+
+.config-save-row.sticky .button {
+  pointer-events: auto;
+  padding: 13px 24px;
+  border-radius: 999px;
+  box-shadow: 0 14px 36px rgba(6, 10, 24, 0.32), 0 3px 10px rgba(6, 10, 24, 0.18);
+}
+
+/* 站点配置保存结果 Toast：从页面顶部滑入，停留数秒后自动消失 */
+.config-toast {
+  position: fixed;
+  top: calc(var(--header-height) + 14px);
+  left: 50%;
+  z-index: 90;
+  transform: translateX(-50%);
+  padding: 13px 26px;
+  border-radius: 13px;
+  font-weight: 800;
+  font-size: 14px;
+  box-shadow: 0 18px 44px rgba(6, 10, 24, 0.3);
+  animation: config-toast-drop 0.34s cubic-bezier(0.21, 1.02, 0.55, 1) both;
+}
+
+.config-toast.success {
+  background: color-mix(in srgb, #2fbf71 16%, transparent);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, #2fbf71 48%, transparent);
+  backdrop-filter: blur(12px);
+}
+.config-toast.error {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+@keyframes config-toast-drop {
+  from { opacity: 0; transform: translate(-50%, -28px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .config-toast { animation: none; }
+}
+
 
 .admin-state-block {
   display: grid;
@@ -2981,6 +3742,8 @@ body::before {
   border-color: var(--line);
   background: rgb(255 255 255 / 54%);
 }
+/* 轨道底色由 --control-track 统一提供（深色偏亮、浅色偏暗） */
+
 
 /* Content Desk · light theme ------------------------------------------------ */
 [data-theme="light"] body.admin-mode {
@@ -3195,10 +3958,15 @@ body::before {
   border-color: var(--admin-border);
   background: rgb(255 255 255 / 56%);
 }
+/* 浅色下 --yellow 是暗橄榄色，白底小字对比度不足，改用蓝灰 */
+[data-theme="light"] .system-meta span {
+  color: #4a5f8a;
+}
+
 
 [data-theme="light"] .usage-item-head span { color: var(--admin-muted); }
 [data-theme="light"] .usage-item-head strong { color: var(--admin-text); }
-[data-theme="light"] .usage-track { background: rgb(55 76 122 / 12%); }
+[data-theme="light"] .usage-track { background: rgb(55 76 122 / 16%); }
 [data-theme="light"] .usage-fill { background: #1fae7d; }
 [data-theme="light"] .usage-fill.warn { background: #d99a1f; }
 [data-theme="light"] .usage-fill.danger { background: #e0567e; }
