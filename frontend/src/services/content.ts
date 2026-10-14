@@ -95,6 +95,47 @@ export type SearchResponse = {
   total: number;
 };
 
+export type WeatherNow = {
+  temp?: string;
+  feelsLike?: string;
+  text?: string;
+  icon?: string;
+  windDir?: string;
+  windScale?: string;
+  humidity?: string;
+  precip?: string;
+};
+
+export type WeatherResponse = {
+  code?: string;
+  updateTime?: string;
+  now?: WeatherNow;
+  // 服务端带回的和风反查城市名，优先于配置里的固定城市
+  locationName?: string;
+  // 这份天气是按什么定位算出来的：ip 访客 IP、fixed 后台填写的城市
+  source?: "ip" | "fixed";
+};
+
+export type NeteaseTrack = {
+  id: number;
+  name: string;
+  artist: string;
+  album: string;
+  cover: string;
+  duration: number;
+  url: string;
+};
+
+export type NeteasePlaylist = {
+  id: string;
+  name: string;
+  trackCount: number;
+  tracks: NeteaseTrack[];
+  // true = 实时接口全被风控/故障，这是上次成功时缓存的兜底数据
+  degraded?: boolean;
+  degradedReason?: string;
+};
+
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url);
   if (!response.ok) {
@@ -143,6 +184,14 @@ export const contentApi = {
   },
   posts: (pageSize = 20) => getJson<ListResponse<PostItem>>(`/api/posts?page=1&pageSize=${pageSize}`),
   post: (slug: string) => getJson<PostItem & { contentMd: string }>(`/api/posts/${slug}`),
+  reportView: (slug: string) => {
+    // 文章页加载后显式上报一次浏览；失败静默忽略，不影响阅读
+    try {
+      void fetch(`/api/posts/${encodeURIComponent(slug)}/view`, { method: "POST", keepalive: true }).catch(() => {});
+    } catch {
+      /* ignore */
+    }
+  },
   search: (query: string) => getJson<SearchResponse>(`/api/search?q=${encodeURIComponent(query)}`),
   moments: () => getJson<MomentItem[]>("/api/moments"),
   activity: () => getJson<ActivityItem[]>("/api/activity"),
@@ -150,5 +199,8 @@ export const contentApi = {
   projects: () => getJson<ProjectItem[]>("/api/projects"),
   friendLinks: () => getJson<FriendLinkItem[]>("/api/friend-links"),
   navigation: () => getJson<NavItem[]>("/api/navigation"),
+  weather: (location: string) =>
+    getJson<WeatherResponse>(`/api/weather${location ? `?location=${encodeURIComponent(location)}` : ""}`),
+  neteasePlaylist: (id: string) => getJson<NeteasePlaylist>(`/api/music/playlist?id=${encodeURIComponent(id)}`),
   applyFriendLink: (body: FriendLinkApplyPayload) => postJson<{ success: true }>("/api/friend-links/apply", body),
 };

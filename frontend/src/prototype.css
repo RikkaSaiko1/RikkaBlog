@@ -16,6 +16,7 @@
   --blue: #5d75bb;
   --shadow: 0 18px 50px rgb(56 48 35 / 12%);
   --header-height: 76px;
+  --stat-trend-negative: #b42318;
   --content: 1200px;
   --reading: 820px;
   --radius-sm: 8px;
@@ -26,8 +27,11 @@
   --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
 
+/* 默认按亮色变量的那份 :root 走，暗色只由 [data-theme="dark"] 覆盖；
+   主题属性由 ThemeContextProvider 在客户端写、由 SSR 内联脚本在首屏前写好。 */
 [data-theme="dark"] {
   color-scheme: dark;
+  --stat-trend-negative: #ff8f9b;
   --paper: #14201f;
   --paper-2: #1c2a28;
   --surface: #1c2b29;
@@ -279,7 +283,13 @@ img {
 }
 
 #app {
-  min-height: calc(100vh - var(--header-height));
+  /* admin 用实测顶栏高度（AdminLayout 写入）：admin 顶栏两列内容比 --header-height 下限
+     高十几像素，用下限算 min-height 会多出 13px，把整页顶出一条滚动条。 */
+  min-height: calc(100vh - var(--admin-header-height, var(--header-height)));
+}
+
+body.admin-mode #app {
+  min-height: 0;
 }
 
 .page-shell {
@@ -1174,14 +1184,17 @@ kbd { padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; color
 .admin-shell {
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
-  min-height: calc(100vh - var(--header-height));
+  /* 减去「顶栏实测高度」（AdminLayout 写入 --admin-header-height），不是 --header-height
+     下限值：admin 顶栏两列内容比下限高十几像素，用下限会把壳层撑得比视口还高，
+     矮视口下整页就溢出一条滚动条。量不到的场合（JS 未执行）退回下限值。 */
+  min-height: calc(100vh - var(--admin-header-height, var(--header-height)));
 }
 
 .admin-sidebar {
   position: sticky;
-  top: var(--header-height);
+  top: var(--admin-header-height, var(--header-height));
   display: flex;
-  height: calc(100vh - var(--header-height));
+  height: calc(100vh - var(--admin-header-height, var(--header-height)));
   flex-direction: column;
   padding: 24px 16px;
   border-right: 1px solid var(--line);
@@ -1236,6 +1249,16 @@ kbd { padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; color
   font: 800 10px/1 var(--font-mono);
 }
 .status::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ""; }
+/* 角色徽章：给固定最小宽度并居中，避免「站长/管理员/用户」（或自定义文字）长短不一、
+   提权/降级时徽章宽度突变导致表格列突然拉伸 */
+.status.role {
+  min-width: 84px;
+  justify-content: center;
+}
+/* 用户页「设为管理员/设为用户」按钮：固定最小宽度，切换文案时不改变按钮宽度，避免表格列跳动 */
+.role-toggle-btn.MuiButton-sizeSmall {
+  min-width: 104px !important;
+}
 .status.draft,
 .status.hidden,
 .status.banned { background: var(--paper-2); color: var(--muted); border: 1px solid var(--line); }
@@ -1267,8 +1290,86 @@ kbd { padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; color
   align-items: center;
 }
 .status-grid .status { justify-self: start; }
-.status-grid + .status.meta { margin-top: 4px; }
+.status-grid + .status { margin-top: 4px; }
 .status.warn { background: var(--accent-soft); color: var(--accent); }
+
+.admin-mode .comment-report-target {
+  display: grid;
+  gap: 14px;
+}
+
+.admin-mode .comment-report-target-header,
+.admin-mode .comment-report-record-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-mode .comment-report-fields {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  container-name: comment-report-fields;
+  container-type: inline-size;
+}
+
+.admin-mode .comment-report-field {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.admin-mode .comment-report-field-label {
+  font-weight: 800;
+}
+
+.admin-mode .comment-report-field-value {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-mode .comment-report-field-content .comment-report-field-value {
+  white-space: pre-wrap;
+}
+
+.admin-mode .comment-report-reporter {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.admin-mode .comment-report-record-header {
+  flex-wrap: wrap;
+}
+
+.admin-mode .comment-report-record-time {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+@container comment-report-fields (max-width: 420px) {
+  .admin-mode .comment-report-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
+
+@media (max-width: 480px) {
+  .admin-mode .comment-report-dialog-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .admin-mode .comment-report-dialog-actions > .MuiButton-root {
+    width: 100%;
+    min-height: 44px;
+  }
+}
 
 .form-stack { display: grid; gap: 18px; }
 .form-card { padding: 24px; }
@@ -1336,9 +1437,16 @@ kbd { padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; color
   .project-grid,
   .friend-grid { grid-template-columns: 1fr; }
   .admin-shell { grid-template-columns: 1fr; }
-  .admin-sidebar { position: fixed; top: var(--header-height); bottom: 0; left: 0; z-index: 50; width: 270px; height: auto; transform: translateX(-102%); transition: 220ms ease; }
+  .admin-sidebar { position: fixed; top: calc(var(--admin-header-height, var(--header-height)) + 0px); bottom: 0; left: 0; z-index: 70; width: 270px; height: auto; transform: translateX(-102%); transition: 220ms ease; }
   .admin-sidebar.open { transform: translateX(0); }
   .admin-main { padding-inline: 18px; }
+  /* 矮视口（≤700px 高）把表格下方的 80px 留白收到 24px：一页式表格靠这段留白「兜底」
+     计算行数，留白越大矮屏能放的行越少。小屏没有滚动条也照样看得到底。 */
+  @media (max-height: 700px) {
+    body.admin-mode .admin-main {
+      padding-bottom: 24px;
+    }
+  }
   .system-card { grid-template-columns: 1fr; }
   .editor-side { grid-template-columns: 1fr; }
 }
@@ -1601,6 +1709,12 @@ body::before {
   isolation: isolate;
 }
 
+/* 卡片外层定位壳：歌单浮层挂在这里。壳本身不改变 hero-aside 的栅格占位，
+   所以展开歌单不会撑高卡片或左栏。 */
+.music-player-shell {
+  position: relative;
+}
+
 .music-player::after {
   position: absolute;
   z-index: -1;
@@ -1677,6 +1791,231 @@ body::before {
 .music-player-meta small {
   color: var(--muted);
   font-size: 12px;
+}
+
+/* 「查看歌单」按钮：贴在 meta 右侧，纯图标 + 实色底（玻璃祖先内不能用半透明/滤镜） */
+.music-player-list-toggle {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  margin-left: auto;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  color: var(--ink);
+  font-size: 19px;
+  cursor: pointer;
+  border: 1px solid var(--glass-border);
+  border-radius: 50%;
+  background: var(--control);
+  transition:
+    transform 0.15s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.music-player-list-toggle:hover {
+  border-color: var(--ink);
+  background-color: var(--control-hover);
+  transform: scale(1.05);
+}
+
+.music-player-list-toggle:active {
+  transform: scale(0.96);
+}
+
+.music-player-list-toggle[aria-expanded="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* 浮层歌单：绝对定位盖在播放器卡片之上（占据卡片自身的区域），
+   像卡片的「翻面」——展开时遮住封面/进度/控件，收起后原地恢复。
+   不参与布局，所以展开/收起都不会撑高卡片或左栏。
+   玻璃卡片带 backdrop-filter，浮层必须用实色底（不能用半透明），
+   否则每次滚动/重绘都要重算整张模糊快照而在 Electron 里闪出模糊矩形。 */
+.music-player-list {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 20px 20px;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  border-radius: 28px;
+  background: var(--control);
+  /* 展开/收起用 clip-path 自上而下裁切来「从卡片原位伸出/缩回」。
+     不用 scaleY：非等比缩放会把 1px 边框和 28px 圆角一起压扁，右上角会抖动。
+     裁切只改可见区域，边框与圆角保持原样。
+
+     注意：这里不加 box-shadow。clip-path 会连同阴影一起裁切，而这块玻璃阴影
+     很大(0 26px 80px)，裁切边缘扫过时阴影会像「光晕从四周扑面而来」。
+     阴影改在动画结束后由 .is-settled 加上（见下）。 */
+  animation: music-player-list-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 入场动画跑完后由 JS 加上，这时候再补大阴影，避免阴影被裁切产生光晕 */
+.music-player-list.is-settled {
+  box-shadow: var(--glass-shadow);
+}
+
+/* 收起时由 JS 保留挂载并加 is-closing，跑完退场动画再卸载。
+   收起瞬间先去掉阴影，避免阴影再次被裁切扫过。 */
+.music-player-list.is-closing {
+  box-shadow: none;
+  animation: music-player-list-out 240ms cubic-bezier(0.4, 0, 0.76, 0) forwards;
+}
+
+/* 展开：从顶部（卡片原位）向下揭开整块面板 */
+@keyframes music-player-list-in {
+  from {
+    clip-path: inset(0 0 100% 0 round 28px);
+    opacity: 0.4;
+  }
+  to {
+    clip-path: inset(0 0 0 0 round 28px);
+    opacity: 1;
+  }
+}
+
+/* 收起：自下而上收回卡片原位 */
+@keyframes music-player-list-out {
+  from {
+    clip-path: inset(0 0 0 0 round 28px);
+    opacity: 1;
+  }
+  to {
+    clip-path: inset(0 0 100% 0 round 28px);
+    opacity: 0.4;
+  }
+}
+
+.music-player-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 0 2px;
+}
+
+.music-player-list-head .eyebrow {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 纯图标按钮：hover 只改颜色，背景保持透明（玻璃祖先内改背景会重算快照） */
+.music-player-list-close {
+  flex: none;
+  padding: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  transition: color 0.15s ease;
+}
+
+.music-player-list-close:hover {
+  color: var(--accent);
+}
+
+.music-player-list-items {
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  /* 滚动条贴合主题：细、圆角、用 accent 半透明，不抢列表内容的视觉 */
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--accent) 45%, transparent) transparent;
+}
+
+/* 滚动条两侧留一点空隙，避免紧贴列表面板内边 */
+.music-player-list-items::-webkit-scrollbar {
+  width: 6px;
+}
+
+.music-player-list-items::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.music-player-list-items::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.music-player-list-items::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+.music-player-list-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  transition: background-color 0.14s ease;
+}
+
+.music-player-list-item:hover {
+  background-color: var(--control-hover);
+}
+
+.music-player-list-item.is-current {
+  color: var(--accent);
+}
+
+.music-player-list-index {
+  width: 20px;
+  flex: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.music-player-list-item.is-current .music-player-list-index {
+  color: var(--accent);
+}
+
+.music-player-list-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.music-player-list-artist {
+  min-width: 0;
+  max-width: 38%;
+  flex: none;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.music-player-list-duration {
+  flex: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .music-player-progress {
@@ -1864,6 +2203,11 @@ body::before {
   font-size: 12px;
 }
 
+/* 兜底数据提示用琥珀色而不是粉色：它不是错误，只是告知当前用的是缓存歌单 */
+.music-player-error-degraded {
+  color: #f2c97d;
+}
+
 /* 与 feature-grid（1120px）同步塌为单列，保证左栏始终与下方文章卡片同宽 */
 @media (max-width: 1120px) {
   .hero-row {
@@ -1873,14 +2217,23 @@ body::before {
 
 @media (prefers-reduced-motion: reduce) {
   .music-player-toggle,
-  .music-player-skip {
+  .music-player-skip,
+  .music-player-list-toggle {
     transition: none;
+  }
+
+  /* 浮层不跑缩放/位移动画，直接瞬开瞬关 */
+  .music-player-list,
+  .music-player-list.is-closing {
+    animation: none;
   }
 
   .music-player-toggle:hover,
   .music-player-toggle:active,
   .music-player-skip:hover,
-  .music-player-skip:active {
+  .music-player-skip:active,
+  .music-player-list-toggle:hover,
+  .music-player-list-toggle:active {
     transform: none;
   }
 }
@@ -1996,6 +2349,27 @@ body::before {
   white-space: nowrap;
 }
 
+/* 定位来源徽标：定位不准时用户第一反应是「它按什么算的」，直接标在卡片上。
+   颜色只走变量——浅色主题下玻璃底色接近白，写死的浅色会彻底看不见。 */
+.weather-card-source {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 8%);
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  vertical-align: 1px;
+}
+
+/* 浅色主题：玻璃底已经是接近白的浅色，徽标底要压暗才看得出边界 */
+[data-theme="light"] .weather-card-source {
+  background: rgb(34 54 93 / 8%);
+}
+
 .weather-card-meta {
   display: grid;
   margin: 0;
@@ -2034,61 +2408,6 @@ body::before {
   min-height: 62px;
   color: var(--muted);
   font-size: 13px;
-}
-
-/* GPS 精确定位入口：默认藏在 hover 出的细条里，鼠标移入才出现，
-   不占常驻空间也不打扰；已授权过的用户想切回 IP 定位也有按钮可用。 */
-.weather-card-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-.weather-card-precise {
-  padding: 3px 8px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 11px;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.18s ease, color 0.18s ease, border-color 0.18s ease;
-}
-
-.weather-card:hover .weather-card-precise,
-.weather-card-precise:focus-visible {
-  opacity: 1;
-}
-
-.weather-card-precise:hover {
-  border-color: var(--glass-border);
-  color: var(--accent);
-}
-
-.weather-card-precise:disabled {
-  cursor: default;
-  opacity: 0.4;
-}
-
-/* 定位中与失败都要强制可见：这两个状态本身就是给用户的反馈，
-   不能沿用默认的 hover 才出现，否则点了没反应、失败也无从得知 */
-.weather-card-precise:disabled[aria-busy="true"],
-.weather-card-precise.is-failed {
-  opacity: 1;
-}
-
-.weather-card-precise.is-failed {
-  border-color: var(--glass-border);
-  color: var(--muted);
-}
-
-.weather-card-locate-failed {
-  align-self: center;
-  color: var(--muted);
-  font-size: 11px;
-  white-space: nowrap;
 }
 
 .weather-card-empty {
@@ -2206,7 +2525,7 @@ body::before {
 .button {
   border-color: var(--glass-border);
   border-radius: 13px;
-  background: rgb(255 255 255 / 7%);
+  background: var(--control);
   box-shadow: inset 0 1px 0 var(--glass-highlight);
   backdrop-filter: blur(14px);
 }
@@ -2231,7 +2550,7 @@ body::before {
 .tag,
 .chip {
   border-color: var(--glass-border);
-  background: rgb(255 255 255 / 7%);
+  background: var(--control);
   box-shadow: inset 0 1px 0 var(--glass-highlight);
 }
 
@@ -2714,7 +3033,7 @@ body::before {
   .archive-card,
   .form-card,
   .stat-card {
-    border-radius: 20px;
+    border-radius: 12px 12px 24px 24px;
   }
 
   .site-footer {
@@ -3183,6 +3502,12 @@ body::before {
 .stat-card-top { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; }
 .stat-icon { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 11px; background: color-mix(in srgb, var(--stat-color) 14%, transparent); color: var(--stat-color) !important; font-size: 16px !important; }
 .stat-trend { color: #82deb0 !important; font-size: 9px !important; }
+.stat-trend.is-down {
+  color: var(--stat-trend-negative) !important;
+}
+.stat-trend.is-neutral {
+  color: var(--muted) !important;
+}
 .stat-card strong { margin-top: 18px; font-size: 34px; }
 .stat-card small { margin-top: 5px; font-size: 11px; }
 .stat-card a { position: relative; z-index: 1; display: block; margin-top: 14px; color: #7786a6; font-size: 10px; font-weight: 700; }
@@ -3236,12 +3561,6 @@ body::before {
 .usage-fill.danger { background: #ff8cae; }
 .usage-empty { color: #a5b2cc; font-size: 12px; line-height: 1.7; }
 .usage-empty code { padding: 1px 5px; border-radius: 6px; background: rgb(255 255 255 / 10%); font: 700 11px/1.6 var(--font-mono); }
-/* 举报审核面板点击序号跳转到「全部评论」对应行时的闪烁高亮 */
-@keyframes admin-row-flash {
-  0%, 30% { background-color: rgb(255 210 122 / 26%); }
-  100% { background-color: transparent; }
-}
-.admin-row-flash { animation: admin-row-flash 1.8s ease-out; }
 
 
 .config-intro {
@@ -3307,7 +3626,6 @@ body::before {
 .MuiPaper-root.MuiMenu-paper {
   background: #0b1326 !important;
   background-image: none !important;
-  opacity: 1 !important;
   color: var(--ink) !important;
   border: 1px solid rgb(208 222 255 / 12%) !important;
   border-radius: 11px !important;
@@ -3324,6 +3642,24 @@ body::before {
   color: var(--admin-text) !important;
   border-color: var(--admin-border) !important;
   box-shadow: 0 18px 42px rgb(15 23 42 / 18%) !important;
+}
+/* 下拉菜单内部滚动条收细，避免默认粗滚动条让菜单显得又长又笨 */
+.MuiPaper-root.MuiMenu-paper {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(124 136 255 / 35%) transparent;
+}
+.MuiPaper-root.MuiMenu-paper::-webkit-scrollbar {
+  width: 6px;
+}
+.MuiPaper-root.MuiMenu-paper::-webkit-scrollbar-track {
+  background: transparent;
+}
+.MuiPaper-root.MuiMenu-paper::-webkit-scrollbar-thumb {
+  background: rgb(124 136 255 / 35%);
+  border-radius: 999px;
+}
+.MuiPaper-root.MuiMenu-paper::-webkit-scrollbar-thumb:hover {
+  background: rgb(124 136 255 / 55%);
 }
 [data-theme="light"] .MuiMenuItem-root.Mui-selected,
 [data-theme="light"] .MuiMenuItem-root[aria-selected="true"] { background: rgb(124 136 255 / 8%) !important; color: #5a67f0 !important; }
@@ -3358,13 +3694,28 @@ body::before {
   z-index: 90;
   display: grid;
   gap: 2px;
-  max-height: 246px;
+  max-height: 180px;
   overflow-y: auto;
   padding: 6px;
   border: 1px solid rgb(208 222 255 / 12%);
   border-radius: 11px;
   background: rgb(11 19 38 / 97%);
   box-shadow: 0 18px 42px rgb(2 6 18 / 55%);
+  scrollbar-width: thin;
+  scrollbar-color: rgb(124 136 255 / 35%) transparent;
+}
+.model-picker-panel::-webkit-scrollbar {
+  width: 6px;
+}
+.model-picker-panel::-webkit-scrollbar-track {
+  background: transparent;
+}
+.model-picker-panel::-webkit-scrollbar-thumb {
+  background: rgb(124 136 255 / 35%);
+  border-radius: 999px;
+}
+.model-picker-panel::-webkit-scrollbar-thumb:hover {
+  background: rgb(124 136 255 / 55%);
 }
 .model-picker-option {
   overflow: hidden;
@@ -3648,6 +3999,760 @@ body::before {
   color: #ff9db8;
 }
 
+.admin-main .admin-comment-table {
+  table-layout: fixed;
+}
+.admin-main .admin-comment-table .comment-col-index {
+  width: 6%;
+}
+.admin-main .admin-comment-table .comment-col-content {
+  width: 30%;
+  max-width: 440px;
+}
+.admin-main .admin-comment-table .comment-col-post {
+  width: 12%;
+}
+.admin-main .admin-comment-table .comment-col-user {
+  width: 10%;
+}
+.admin-main .admin-comment-table .comment-col-status {
+  width: 20%;
+}
+.admin-main .admin-comment-table .comment-col-actions {
+  width: 22%;
+}
+
+.admin-main .comment-table-responsive {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  container-name: comment-table;
+  container-type: inline-size;
+}
+
+.admin-main .comment-table-paper {
+  width: 100%;
+  min-width: 0;
+}
+
+.admin-main .comment-card-label {
+  display: none;
+}
+
+.admin-main .comment-preview-row {
+  display: flex;
+  height: 24px;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.admin-main .comment-preview {
+  display: block;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-main .comment-created-at {
+  display: block;
+  overflow: hidden;
+  margin-top: 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-main .comment-cell-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-main .admin-comment-table .comment-col-post > .comment-cell-ellipsis,
+.admin-main .admin-comment-table .comment-col-user > .comment-cell-ellipsis {
+  color: var(--admin-text, #edf1fa);
+  font-weight: 800;
+}
+
+.admin-main .comment-status-list {
+  display: flex;
+  max-height: 42px;
+  align-content: flex-start;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  flex-wrap: wrap;
+}
+
+.admin-main .comment-status-list .status {
+  max-width: 100%;
+  gap: 4px;
+  overflow: hidden;
+  padding: 3px 5px;
+  text-overflow: ellipsis;
+  font-size: 9px;
+}
+
+.admin-main .comment-status-list .status::before {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+}
+
+.admin-main .comment-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.admin-main .MuiTableCell-body .comment-expand-button {
+  min-width: 0;
+  min-height: 24px;
+  margin-left: 0;
+  padding: 4px 6px;
+  font-size: 9px;
+}
+
+.admin-main .MuiTableCell-body .comment-row-actions .MuiButton-root {
+  min-width: 0;
+  min-height: 28px;
+  margin-left: 0;
+  padding: 4px 6px;
+}
+
+.admin-main .comment-row-actions .MuiButton-startIcon {
+  margin-right: 3px;
+  margin-left: 0;
+}
+
+.admin-main .comment-row-actions .MuiSvgIcon-root {
+  font-size: 15px;
+}
+
+@container comment-table (max-width: 920px) {
+  .admin-main .comment-table-paper {
+    overflow-x: hidden;
+  }
+
+  .admin-main .admin-comment-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+  }
+
+  .admin-main .admin-comment-table > .MuiTableHead-root {
+    display: none;
+  }
+
+  .admin-main .admin-comment-table > .MuiTableBody-root {
+    display: grid;
+    width: 100%;
+    gap: 10px;
+  }
+
+  .admin-main .admin-comment-table .MuiTableRow-root.comment-table-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    margin: 0;
+    padding: 6px 12px;
+    border: 1px solid var(--admin-border, rgb(211 224 255 / 11%));
+    border-radius: 14px;
+    background: var(--admin-panel, rgb(14 23 44 / 82%));
+  }
+
+  .admin-main .admin-comment-table .comment-table-row > .MuiTableCell-body {
+    display: flex;
+    width: auto;
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 7px 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+  }
+
+  .admin-main .comment-card-label {
+    display: block;
+    color: var(--admin-muted, #72809e);
+    font: 800 9px/1.2 var(--font-mono);
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  .admin-main .admin-comment-table .comment-table-row > .comment-col-index {
+    display: none;
+  }
+
+  .admin-main .admin-comment-table .comment-table-row > .comment-col-content {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: start;
+    column-gap: 6px;
+    grid-column: 1 / -1;
+    max-width: none;
+    padding: 6px 0;
+  }
+
+  .admin-main .comment-col-content > .comment-card-label {
+    grid-column: 1;
+  }
+
+  .admin-main .comment-preview-row {
+    grid-column: 2;
+  }
+
+  .admin-main .comment-col-content > .comment-created-at {
+    grid-column: 1 / -1;
+    margin-top: 0;
+  }
+
+  .admin-main .admin-comment-table .comment-table-row > .comment-col-post,
+  .admin-main .admin-comment-table .comment-table-row > .comment-col-user {
+    grid-column: auto;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 6px;
+    padding: 4px 0;
+  }
+
+  .admin-main .comment-cell-ellipsis {
+    width: 0;
+    min-width: 0;
+    flex: 1 1 0;
+  }
+
+  .admin-main .admin-comment-table .comment-table-row > .comment-col-status {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 6px 0;
+    border-top: 1px solid var(--admin-border, rgb(211 224 255 / 11%));
+  }
+
+  .admin-main .comment-status-list {
+    min-width: 0;
+    flex: 1;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .admin-main .admin-comment-table .comment-table-row > .comment-col-actions {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 6px 0 0;
+    border-top: 1px solid var(--admin-border, rgb(211 224 255 / 11%));
+  }
+
+  .admin-main .comment-row-actions {
+    min-width: 0;
+    flex: 1;
+    justify-content: flex-start;
+  }
+}
+
+/* 后台分页条移动端统一布局：窄屏下所有分页条（评论 / 用户 / …）都用同一套排布。
+   单行「上一页 | 计数  第[n]/N页 | 下一页」——计数与跳转并排居中，
+   夹在上一页与下一页之间。用 flex + 两侧 auto 外边距把按钮顶到两端，
+   中间两项自然聚在一起居中。用 @media 而非 @container，不依赖特定容器。 */
+@media (max-width: 480px) {
+  .admin-main .admin-pagination {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    padding: 4px 0 8px;
+    white-space: nowrap;
+  }
+
+  /* 上一页顶到最左 */
+  .admin-main .admin-pagination > :first-child {
+    margin-right: auto;
+    flex: 0 0 auto;
+  }
+
+  /* 下一页顶到最右 */
+  .admin-main .admin-pagination > :last-child {
+    margin-left: auto;
+    flex: 0 0 auto;
+  }
+
+  /* 计数与跳转：中间一组，靠在一起 */
+  .admin-main .admin-pagination .admin-pagination-count {
+    flex: 0 0 auto;
+    line-height: 1.5;
+  }
+
+  .admin-main .admin-pagination .admin-pagination-jump {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+  }
+
+  .admin-main .admin-pagination input.admin-pagination-input {
+    width: 38px;
+    height: 26px;
+    font-size: 12px;
+  }
+
+  .admin-main .admin-pagination .button {
+    min-height: 36px;
+    padding-left: 10px;
+    padding-right: 10px;
+    font-size: 13px;
+  }
+}
+
+/* 后台日志控制台（操作记录 / AI 后台共用）：黑底等宽终端，长文本整段铺开不截断 */
+.log-console {
+  position: relative;
+  border: 1px solid rgb(211 224 255 / 11%);
+  border-radius: 20px;
+  background: rgb(8 13 28 / 88%);
+  overflow: hidden;
+}
+
+/* 顶栏：三色圆点 + 标题 + 右侧操作区（刷新 / 实时刷新 / 筛选） */
+.log-console-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgb(211 224 255 / 11%);
+  background: rgb(13 20 41 / 92%);
+}
+
+.log-console-dots {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.log-console-dots i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff5f57;
+}
+
+.log-console-dots i:nth-child(2) {
+  background: #febc2e;
+}
+
+.log-console-dots i:nth-child(3) {
+  background: #28c840;
+}
+
+.log-console-title {
+  color: #687795;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.log-console-count {
+  color: #72809e;
+  font-size: 11px;
+}
+
+.log-console-spacer {
+  flex: 1;
+}
+
+/* 操作区里的按钮沿用 .button 规格，只在深色底上压一档尺寸 */
+.log-console-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.log-console-actions .button {
+  padding: 3px 10px;
+  border-radius: 7px;
+  font-size: 11px;
+}
+
+.log-refresh-interval {
+  display: inline-flex;
+  width: 79px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--control);
+  color: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.log-refresh-interval input {
+  width: 42px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.log-refresh-interval input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.log-refresh-interval input[aria-invalid="true"] {
+  border-color: var(--accent);
+}
+
+.log-refresh-interval-error {
+  flex-basis: 100%;
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.audit-filter-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.audit-filter-trigger.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.audit-log-toolbar-actions .button:hover {
+  transform: none;
+}
+
+.audit-refresh-toggle.is-running {
+  border-color: rgb(239 68 68 / 42%);
+  background: color-mix(in srgb, var(--control) 78%, #e5484d);
+  color: #e5484d;
+}
+
+.audit-refresh-toggle.is-running:hover {
+  border-color: rgb(239 68 68 / 62%);
+  background: color-mix(in srgb, var(--control) 68%, #e5484d);
+}
+
+.audit-refresh-toggle.is-paused {
+  border-color: rgb(34 197 94 / 42%);
+  background: color-mix(in srgb, var(--control) 78%, #22a447);
+  color: #22a447;
+}
+
+.audit-refresh-toggle.is-paused:hover {
+  border-color: rgb(34 197 94 / 62%);
+  background: color-mix(in srgb, var(--control) 68%, #22a447);
+}
+
+/* 屏幕区：高度 = 视口 − 顶栏 − 后台标题区(eyebrow+h1+副标题) − 控制台自己的顶栏，
+   由 --admin-header-height 推出来，而不是写死 220px：标题区换行/换设备时不会撑出页面滚动条 */
+.log-console-screen {
+  height: calc(100vh - var(--admin-header-height, 68px) - 176px - 37px);
+  min-height: 220px;
+  padding: 12px 14px 16px;
+  overflow-y: auto;
+  border-radius: 0 0 19px 19px;
+  background: rgb(6 10 24 / 96%);
+  overscroll-behavior: contain;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, "Cascadia Mono", monospace;
+  font-size: 12px;
+  line-height: 1.65;
+  color: #7ee787;
+  -webkit-font-smoothing: antialiased;
+}
+
+.admin-shell.admin-shell-logs {
+  height: calc(100vh - var(--admin-header-height, var(--header-height)) - 16px);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.admin-main.admin-main-logs {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+.admin-main-logs > .admin-heading {
+  position: static;
+  margin-bottom: 8px;
+}
+
+.admin-main-logs > .MuiStack-root {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.admin-main-logs > .MuiStack-root > .MuiBox-root {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.admin-main-logs > .MuiStack-root > .MuiBox-root > .MuiStack-root {
+  min-height: 0;
+  flex: 0 0 auto;
+  margin-bottom: 4px !important;
+}
+
+.admin-main-logs .log-console {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  margin-bottom: 8px;
+  background: transparent;
+}
+
+.admin-main-logs .log-console-screen {
+  height: auto;
+  min-height: 0;
+  flex: 1;
+  margin-bottom: 0;
+  border-radius: 0;
+  overscroll-behavior: contain;
+}
+
+.admin-shell-logs .admin-sidebar,
+.admin-main-logs .log-console-screen,
+.audit-filter-paper {
+  --admin-scrollbar-thumb: color-mix(in srgb, var(--accent) 36%, transparent);
+  --admin-scrollbar-thumb-hover: color-mix(in srgb, var(--accent) 58%, transparent);
+  scrollbar-color: var(--admin-scrollbar-thumb) transparent;
+  scrollbar-width: thin;
+}
+
+@supports not (scrollbar-color: auto) {
+  .admin-shell-logs .admin-sidebar::-webkit-scrollbar,
+  .admin-main-logs .log-console-screen::-webkit-scrollbar,
+  .audit-filter-paper::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .admin-shell-logs .admin-sidebar::-webkit-scrollbar-track,
+  .admin-main-logs .log-console-screen::-webkit-scrollbar-track,
+  .audit-filter-paper::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .admin-shell-logs .admin-sidebar::-webkit-scrollbar-thumb,
+  .admin-main-logs .log-console-screen::-webkit-scrollbar-thumb,
+  .audit-filter-paper::-webkit-scrollbar-thumb {
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: var(--admin-scrollbar-thumb);
+    background-clip: padding-box;
+  }
+
+  .admin-shell-logs .admin-sidebar::-webkit-scrollbar-thumb:hover,
+  .admin-main-logs .log-console-screen::-webkit-scrollbar-thumb:hover,
+  .audit-filter-paper::-webkit-scrollbar-thumb:hover {
+    background: var(--admin-scrollbar-thumb-hover);
+    background-clip: padding-box;
+  }
+}
+
+@supports (height: 100dvh) {
+  .admin-shell.admin-shell-logs {
+    height: calc(100dvh - var(--admin-header-height, var(--header-height)) - 16px);
+  }
+}
+
+@media (max-width: 900px) {
+  .admin-mode .header-inner {
+    grid-template-columns: auto 1fr auto;
+  }
+
+  .admin-mode .header-inner > .brand {
+    grid-column: 2;
+    justify-self: center;
+  }
+
+  .admin-mode .header-actions {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .admin-shell.admin-shell-logs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.log-console-empty {
+  margin: 0;
+  color: #4b5675;
+  font-size: 12px;
+}
+
+.log-console-line {
+  padding: 2px 0;
+  word-break: break-word;
+}
+
+/* 失败 / 危险动作整条变红，扫一眼就能定位 */
+.log-console-line.danger,
+.log-console-line.danger .log-console-tail,
+.log-console-line.danger .log-console-body-label {
+  color: #ff7b72;
+}
+
+.log-console-time {
+  color: #6e7a99;
+  margin-right: 8px;
+  white-space: nowrap;
+}
+
+.log-console-main {
+  color: inherit;
+}
+
+.log-console-tail {
+  color: #8b96b3;
+}
+
+/* 控制台里的状态徽章：终端观感下用文字色块而不是卡片 */
+.log-console .status {
+  border: 1px solid currentcolor;
+  border-radius: 5px;
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 18px;
+  color: inherit;
+  opacity: 0.9;
+}
+
+.log-console .status.success {
+  color: #56d364;
+}
+
+.log-console .status.danger {
+  color: #ff7b72;
+}
+
+.log-console .status.meta,
+.log-console .status.hidden {
+  color: #8b96b3;
+}
+
+/* 多行明细（请求/返回全文、审核理由）：保留原始换行，左侧留出缩进 */
+.log-console-body {
+  display: block;
+  margin: 2px 0 6px;
+  padding-left: 14px;
+  border-left: 2px solid rgb(126 231 135 / 22%);
+}
+
+.log-console-body-entry {
+  display: block;
+}
+
+.log-console-body-label {
+  margin-right: 8px;
+  color: #6e7a99;
+  font-size: 11px;
+}
+
+.log-console-body-text {
+  color: #a9d6a5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-console-line.danger .log-console-body-text {
+  color: #ffb3ae;
+}
+
+/* 滚上去后出现「回到底部」浮动按钮 */
+.log-console-jump {
+  position: absolute;
+  right: 14px;
+  bottom: 48px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  box-shadow: 0 8px 22px rgb(2 6 18 / 55%);
+}
+
+/* 亮色主题：终端黑底是刻意保留的（日志终端用黑底才读得清），只把边框与圆点外的描边提亮 */
+[data-theme="light"] .log-console {
+  border-color: rgb(37 55 96 / 22%);
+  box-shadow: 0 14px 34px rgb(15 23 42 / 12%);
+}
+
+[data-theme="light"] .log-console-bar {
+  border-bottom-color: rgb(37 55 96 / 16%);
+  background: rgb(246 249 255 / 96%);
+}
+
+/* 后台大表格分页条：按视口高度算出每页行数后，用「上一页 / 页码输入 / 下一页」代替整页滚动 */
+.admin-pagination {
+  display: flex;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.admin-pagination .admin-pagination-count,
+.admin-pagination .admin-pagination-jump {
+  color: #72809e;
+  font-size: 11px;
+}
+
+.admin-pagination .admin-pagination-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* 页码输入框：与下拉分页相比，这里沿用表格 caption 尺寸，避免把分页条本身撑高 */
+.admin-pagination input.admin-pagination-input {
+  width: 38px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 6px;
+  background: rgb(255 255 255 / 6%);
+  color: inherit;
+  font-size: 11px;
+  text-align: center;
+  outline: none;
+}
+
+.admin-pagination input.admin-pagination-input:focus {
+  border-color: rgb(137 149 255 / 55%);
+}
+
 /* Light theme: replace night-only glass colors with readable daylight layers. */
 [data-theme="light"] body::before {
   background:
@@ -3842,9 +4947,35 @@ body::before {
   color: var(--admin-text);
 }
 
+[data-theme="light"] .admin-mode .audit-log-toolbar-actions .log-refresh-interval {
+  background: rgb(255 255 255 / 70%);
+}
+
 [data-theme="light"] .admin-mode .button:not(.primary):not(.danger):hover {
   border-color: rgb(91 108 181 / 30%);
   background: white;
+}
+
+[data-theme="light"] .admin-mode .audit-log-toolbar-actions .audit-refresh-toggle.is-running {
+  border-color: rgb(239 68 68 / 42%);
+  background: color-mix(in srgb, var(--control) 78%, #e5484d);
+  color: #e5484d;
+}
+
+[data-theme="light"] .admin-mode .audit-log-toolbar-actions .audit-refresh-toggle.is-running:hover {
+  border-color: rgb(239 68 68 / 62%);
+  background: color-mix(in srgb, var(--control) 68%, #e5484d);
+}
+
+[data-theme="light"] .admin-mode .audit-log-toolbar-actions .audit-refresh-toggle.is-paused {
+  border-color: rgb(34 197 94 / 42%);
+  background: color-mix(in srgb, var(--control) 78%, #22a447);
+  color: #22a447;
+}
+
+[data-theme="light"] .admin-mode .audit-log-toolbar-actions .audit-refresh-toggle.is-paused:hover {
+  border-color: rgb(34 197 94 / 62%);
+  background: color-mix(in srgb, var(--control) 68%, #22a447);
 }
 
 [data-theme="light"] .admin-welcome {
@@ -3897,6 +5028,10 @@ body::before {
 
 [data-theme="light"] .stat-trend {
   color: #16815f !important;
+}
+
+[data-theme="light"] .stat-trend.is-down {
+  color: var(--stat-trend-negative) !important;
 }
 
 [data-theme="light"] .stat-card a,
@@ -4023,6 +5158,17 @@ body::before {
 [data-theme="light"] .truncate-url,
 [data-theme="light"] .admin-main .MuiTableCell-body .MuiTypography-caption {
   color: var(--admin-muted);
+}
+
+[data-theme="light"] .admin-pagination .admin-pagination-count,
+[data-theme="light"] .admin-pagination .admin-pagination-jump {
+  color: var(--admin-muted);
+}
+
+[data-theme="light"] .admin-pagination input.admin-pagination-input {
+  border-color: var(--admin-border);
+  background: rgb(255 255 255 / 82%);
+  color: var(--admin-text);
 }
 
 [data-theme="light"] .admin-tags .tag {
