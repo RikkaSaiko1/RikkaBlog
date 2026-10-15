@@ -953,10 +953,7 @@ export function AuditLogManager() {
             共 {total} 条记录 · 登录 / 评论 / 举报 / AI 调用 / 后台操作{total > items.length ? ` · 显示最近 ${items.length} 条` : ""}
           </Typography>
           <Box sx={{ flex: 1, display: { xs: "none", sm: "block" } }} />
-          <Box
-            className="audit-log-toolbar-actions"
-            sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, justifyContent: { xs: "center", sm: "flex-start" } }}
-          >
+          <Box className="audit-log-toolbar-actions" sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
             <button className="button ghost" type="button" onClick={() => void logsQuery.refetch()}>↻ 刷新</button>
             <label className="log-refresh-interval">
               <input
