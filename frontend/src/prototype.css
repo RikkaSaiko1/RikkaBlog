@@ -2191,6 +2191,50 @@ body::before {
   flex: 1;
 }
 
+/* 播放模式按钮：顺序/随机/循环 三态切换。样式与静音按钮同源（纯图标、hover 只改颜色），
+   交互态用不透明实色 + 描边传达，避免祖先 backdrop-filter 重算快照而闪烁。 */
+.music-player-mode {
+  position: relative;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  font-size: 19px;
+  color: var(--ink);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  transition: color 0.15s ease;
+}
+
+.music-player-mode:hover {
+  color: var(--accent);
+}
+
+/* 三个图标都渲染、靠 CSS 切换 display，不靠 React 换组件（同静音按钮的理由）。
+   选择器必须带 .music-player-mode 祖先形成两级，否则压不过 MUI 给 svg 注入的单类样式。 */
+.music-player-mode .music-player-mode-sequence,
+.music-player-mode .music-player-mode-shuffle,
+.music-player-mode .music-player-mode-loop {
+  display: none;
+  grid-area: 1 / 1;
+}
+
+.music-player-mode[data-mode="sequence"] .music-player-mode-sequence {
+  display: block;
+}
+
+.music-player-mode[data-mode="shuffle"] .music-player-mode-shuffle {
+  display: block;
+}
+
+.music-player-mode[data-mode="loop"] .music-player-mode-loop {
+  display: block;
+}
+
 /* 错误提示绝对定位在卡片底部，不占据布局高度：
    它一出现就会撑高卡片、连带左栏 hero 一起跳动。 */
 .music-player-error {
@@ -2208,6 +2252,12 @@ body::before {
   color: #f2c97d;
 }
 
+/* 区域版权限制用偏冷的蓝色：这既不是故障也不是缓存，
+   而是"歌单本身没问题、换个歌单就好"，跟粉色错误区分开 */
+.music-player-error-region {
+  color: #9fd0f5;
+}
+
 /* 与 feature-grid（1120px）同步塌为单列，保证左栏始终与下方文章卡片同宽 */
 @media (max-width: 1120px) {
   .hero-row {
@@ -2218,7 +2268,8 @@ body::before {
 @media (prefers-reduced-motion: reduce) {
   .music-player-toggle,
   .music-player-skip,
-  .music-player-list-toggle {
+  .music-player-list-toggle,
+  .music-player-mode {
     transition: none;
   }
 
@@ -3740,6 +3791,14 @@ body::before {
 .model-fetch-row { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .model-fetch-row small { color: #667593; font-size: 10px; line-height: 1.5; }
 .model-fetch-row small.error { color: #e5484d; }
+/* 歌单诊断结果：键值两列，等宽字体便于对齐数字 */
+.diagnose-grid { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin: 4px 2px 0; font-size: 11px; }
+.diagnose-grid dt { color: #667593; font-weight: 700; white-space: nowrap; }
+.diagnose-grid dd { margin: 0; color: #c6d0e8; overflow-wrap: anywhere; }
+.diagnose-grid dd.error-text { color: #e5484d; }
+[data-theme="light"] .diagnose-grid dt { color: #64748b; }
+[data-theme="light"] .diagnose-grid dd { color: #1e293b; }
+[data-theme="light"] .diagnose-grid dd.error-text { color: #d32029; }
 
 .admin-toolbar { padding: 12px; border-color: rgb(211 224 255 / 11%); border-radius: 16px; background: rgb(15 24 46 / 76%); }
 .admin-toolbar .search-field { max-width: 520px; border-radius: 11px; background: rgb(4 10 24 / 36%); }
@@ -4428,6 +4487,7 @@ body::before {
   flex-basis: 100%;
   color: var(--accent);
   font-size: 11px;
+  text-align: center;
 }
 
 .audit-filter-trigger {
