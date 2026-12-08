@@ -3,6 +3,7 @@ import { CloudUploadRounded, DeleteOutlineRounded, EditRounded } from "@mui/icon
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi, type AdminAnime, type AdminBangumiSearchItem, type AnimeStatusValue } from "./adminApi";
+import { canStepBack, stepAnimeProgress } from "./animeProgress";
 import { AdminToolbar, FieldSelect, StateBlock, StatusChip } from "./AdminPrimitives";
 
 // 站点主题的二次确认弹窗（替代 window.confirm，避免系统弹窗破坏风格）
@@ -376,16 +377,15 @@ export function AnimeManager() {
 
   // 行内「+1 集」：到总集数就自动标记为已看完，省一次手动改状态
   const bumpWatched = (item: AdminAnime) => {
-    if (item.status === "completed") return;
-    const next = (item.watched ?? 0) + 1;
-    const reachedEnd = item.total !== null && next >= item.total;
-    updateMutation.mutate({
-      id: item.id,
-      body: {
-        watched: item.total !== null ? Math.min(next, item.total) : next,
-        status: reachedEnd ? "completed" : "watching",
-      },
-    });
+    const body = stepAnimeProgress(item, 1);
+    if (body) updateMutation.mutate({ id: item.id, body });
+  };
+
+  // 行内「-1 集」：回退进度。已看完的先退回到在追，退到 0 集就回到「想看」，
+  // 这样误标看完、或点多了 +1 都能原地改回来。
+  const dropWatched = (item: AdminAnime) => {
+    const body = stepAnimeProgress(item, -1);
+    if (body) updateMutation.mutate({ id: item.id, body });
   };
 
   return (
@@ -492,6 +492,15 @@ export function AnimeManager() {
                   <TableCell>{item.sortOrder}</TableCell>
                   <TableCell align="right">
                     <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                      <Button
+                        size="small"
+                        variant="text"
+                        disabled={!canStepBack(item) || updateMutation.isPending}
+                        onClick={() => dropWatched(item)}
+                        title="退回到上一集"
+                      >
+                        −1 集
+                      </Button>
                       <Button
                         size="small"
                         variant="text"
