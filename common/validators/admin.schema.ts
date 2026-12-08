@@ -159,8 +159,12 @@ export const SiteConfigSchema = z.object({
     model: z.string().trim().min(1).max(120),
     visionModel: z.string().trim().max(120).default(""),
     systemPrompt: z.string().trim().max(4000),
-    maxTokens: z.number().int().min(1).max(8000),
-    temperature: z.number().min(0).max(2),
+  }),
+  weatherConfig: z.object({
+    enabled: z.boolean(),
+    location: z.string().trim().max(120),
+    apiKey: z.string().trim().max(4000),
+    followVisitor: z.boolean(),
   }),
 });
 

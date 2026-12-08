@@ -175,3 +175,12 @@ dist
 # Local dev database
 local.db
 *.db
+
+# 本地开发服务的输出重定向，不入库
+wrangler.log
+vite.log
+
+# Static prototype snapshots & probe scaffolding (local-only, never commit)
+.zz-*
+.zz
+frontend/zz-*.html

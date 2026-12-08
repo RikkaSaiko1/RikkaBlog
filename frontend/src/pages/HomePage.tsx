@@ -1,7 +1,14 @@
+import { lazy, Suspense } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "react-router-dom";
 import { useSiteConfig } from "../context/SiteConfigProvider";
 import { contentApi, normalizeTags } from "../services/content";
+import WeatherCard from "../components/WeatherCard";
+
+// 播放器卡片带的图标/交互代码不小，而它只在首页出现：按需加载，
+// 别的路由和首屏 shell 都不用为它买单。Provider 常驻在布局里（见 App.tsx），
+// 所以懒加载只会推迟卡片 UI，不会打断已经播着的音乐。
+const MusicPlayer = lazy(() => import("../components/MusicPlayer"));
 
 function featureImageStyle(image: string) {
   return { "--feature-image": `url(${JSON.stringify(image)})` } as React.CSSProperties;
@@ -48,18 +55,27 @@ export default function HomePage() {
   return (
     <>
       <div className="page-shell">
-        <section className="hero">
-          <span className="eyebrow">{siteConfig.heroEyebrow}</span>
-          <div className="hero-profile">
-            <img src={siteConfig.avatarUrl} alt={`${siteConfig.authorName}的头像`} />
-            <span>
-              <strong>{siteConfig.authorName}</strong>
-              <small>{siteConfig.heroRole}</small>
-            </span>
+        <div className="hero-row">
+          <section className="hero">
+            <span className="eyebrow">{siteConfig.heroEyebrow}</span>
+            <div className="hero-profile">
+              <img src={siteConfig.avatarUrl} alt={`${siteConfig.authorName}的头像`} />
+              <span>
+                <strong>{siteConfig.authorName}</strong>
+                <small>{siteConfig.heroRole}</small>
+              </span>
+            </div>
+            <h1 className="display-title">{renderHeroTitle(siteConfig.heroTitle)}</h1>
+            {siteConfig.heroLead && <p className="lead">{siteConfig.heroLead}</p>}
+          </section>
+
+          <div className="hero-aside">
+            <WeatherCard config={siteConfig.weatherConfig} />
+            <Suspense fallback={null}>
+              <MusicPlayer />
+            </Suspense>
           </div>
-          <h1 className="display-title">{renderHeroTitle(siteConfig.heroTitle)}</h1>
-          {siteConfig.heroLead && <p className="lead">{siteConfig.heroLead}</p>}
-        </section>
+        </div>
 
         <section className="section">
           <div className="section-heading">

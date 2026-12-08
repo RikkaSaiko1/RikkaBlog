@@ -1,8 +1,19 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { DrizzleD1Database } from "drizzle-orm/d1";
 import * as schema from "../db/schema";
-import { comments, friendLinks, moments, navItems, pageViews, pages, posts, projects, users } from "../db/schema";
+import {
+  comments,
+  adminActivityLogs,
+  friendLinks,
+  moments,
+  navItems,
+  pageViews,
+  pages,
+  posts,
+  projects,
+  users,
+} from "../db/schema";
 import {
   CreateNavItemSchema,
   CreateFriendLinkSchema,
@@ -25,6 +36,7 @@ import {
 import { authMiddleware } from "../middleware/auth";
 import { adminMiddleware } from "../middleware/admin";
 import type { Bindings } from "../types";
+import { createDeletionActivityStatement, pruneDeletionActivityStatement } from "../services/adminActivity";
 import { getUsage } from "../services/cloudflare";
 import { ensureSiteSettingsTable, getSiteConfig, SITE_CONFIG_KEY } from "./siteConfig";
 import { seedDefaultNavItems } from "./navigation";
@@ -55,16 +67,25 @@ function iso(date: Date | null): string | null {
   return date ? date.toISOString() : null;
 }
 
+function statColumns() {
+  return {
+    count: sql<number>`count(*)`,
+    // Compare the most recent 7 days with the preceding 7-day window.
+    recent: sql<number>`coalesce(sum(case when created_at >= strftime('%s', 'now', '-7 days') then 1 else 0 end), 0)`,
+    previous: sql<number>`coalesce(sum(case when created_at >= strftime('%s', 'now', '-14 days') and created_at < strftime('%s', 'now', '-7 days') then 1 else 0 end), 0)`,
+  };
+}
+
 app.get("/stats", async (c) => {
   const db = c.get("db");
   const [postCount, momentCount, projectCount, pageCount, friendLinkCount, commentCount, userCount] = await Promise.all([
-    db.select({ count: sql<number>`count(*)` }).from(posts).get(),
-    db.select({ count: sql<number>`count(*)` }).from(moments).get(),
-    db.select({ count: sql<number>`count(*)` }).from(projects).get(),
-    db.select({ count: sql<number>`count(*)` }).from(pages).get(),
-    db.select({ count: sql<number>`count(*)` }).from(friendLinks).get(),
-    db.select({ count: sql<number>`count(*)` }).from(comments).get(),
-    db.select({ count: sql<number>`count(*)` }).from(users).get(),
+    db.select(statColumns()).from(posts).get(),
+    db.select(statColumns()).from(moments).get(),
+    db.select(statColumns()).from(projects).get(),
+    db.select(statColumns()).from(pages).get(),
+    db.select(statColumns()).from(friendLinks).get(),
+    db.select(statColumns()).from(comments).get(),
+    db.select(statColumns()).from(users).get(),
   ]);
   return c.json({
     posts: Number(postCount?.count ?? 0),
@@ -74,6 +95,15 @@ app.get("/stats", async (c) => {
     friendLinks: Number(friendLinkCount?.count ?? 0),
     comments: Number(commentCount?.count ?? 0),
     users: Number(userCount?.count ?? 0),
+    trends: {
+      posts: { recent: Number(postCount?.recent ?? 0), previous: Number(postCount?.previous ?? 0) },
+      moments: { recent: Number(momentCount?.recent ?? 0), previous: Number(momentCount?.previous ?? 0) },
+      projects: { recent: Number(projectCount?.recent ?? 0), previous: Number(projectCount?.previous ?? 0) },
+      pages: { recent: Number(pageCount?.recent ?? 0), previous: Number(pageCount?.previous ?? 0) },
+      friendLinks: { recent: Number(friendLinkCount?.recent ?? 0), previous: Number(friendLinkCount?.previous ?? 0) },
+      comments: { recent: Number(commentCount?.recent ?? 0), previous: Number(commentCount?.previous ?? 0) },
+      users: { recent: Number(userCount?.recent ?? 0), previous: Number(userCount?.previous ?? 0) },
+    },
   });
 });
 
@@ -108,7 +138,7 @@ app.get("/analytics", async (c) => {
 
 app.get("/activity", async (c) => {
   const db = c.get("db");
-  const [postRows, commentRows, momentRows, friendRows] = await Promise.all([
+  const [postRows, commentRows, momentRows, friendRows, deletionRows] = await Promise.all([
     db
       .select({ title: posts.title, date: posts.publishedAt, createdAt: posts.createdAt })
       .from(posts)
@@ -132,6 +162,12 @@ app.get("/activity", async (c) => {
       .where(eq(friendLinks.status, "draft"))
       .orderBy(desc(friendLinks.createdAt))
       .limit(5),
+    db
+      .select({ label: adminActivityLogs.label, text: adminActivityLogs.summary, date: adminActivityLogs.createdAt })
+      .from(adminActivityLogs)
+      .where(sql`created_at >= strftime('%s', 'now', '-30 days')`)
+      .orderBy(desc(adminActivityLogs.createdAt))
+      .limit(10),
   ]);
 
   const items = [
@@ -139,6 +175,7 @@ app.get("/activity", async (c) => {
     ...commentRows.map((row) => ({ type: "comment" as const, text: row.content.slice(0, 40), date: row.date })),
     ...momentRows.map((row) => ({ type: "moment" as const, text: row.content.slice(0, 40), date: row.date ?? row.createdAt })),
     ...friendRows.map((row) => ({ type: "friend" as const, text: `${row.name} 的友链申请等待审核`, date: row.date })),
+    ...deletionRows.map((row) => ({ type: "delete" as const, label: row.label, text: row.text, date: row.date })),
   ]
     .filter((item) => item.date)
     .map((item) => ({ ...item, date: (item.date as Date).toISOString() }))
@@ -248,7 +285,17 @@ app.patch("/nav-items/:id", async (c) => {
 app.delete("/nav-items/:id", async (c) => {
   const db = c.get("db");
   await seedDefaultNavItems(db);
-  await db.delete(navItems).where(eq(navItems.id, c.req.param("id")));
+  const id = c.req.param("id");
+  const existing = await db.select({ label: navItems.label }).from(navItems).where(eq(navItems.id, id)).get();
+  if (existing) {
+    await db.batch([
+      createDeletionActivityStatement(db, "删除导航", existing.label),
+      db.delete(navItems).where(eq(navItems.id, id)),
+      pruneDeletionActivityStatement(db),
+    ]);
+  } else {
+    await db.delete(navItems).where(eq(navItems.id, id));
+  }
   return c.json({ success: true });
 });
 
@@ -376,12 +423,16 @@ app.delete("/posts/:id", async (c) => {
   const db = c.get("db");
   const id = c.req.param("id");
 
-  const existing = await db.select({ id: posts.id }).from(posts).where(eq(posts.id, id)).get();
+  const existing = await db.select({ id: posts.id, title: posts.title }).from(posts).where(eq(posts.id, id)).get();
   if (!existing) {
     return c.json({ code: 404, message: "文章不存在" }, 404);
   }
 
-  await db.delete(posts).where(eq(posts.id, id));
+  await db.batch([
+    createDeletionActivityStatement(db, "删除文章", existing.title),
+    db.delete(posts).where(eq(posts.id, id)),
+    pruneDeletionActivityStatement(db),
+  ]);
   return c.json({ success: true, message: "文章已删除" });
 });
 
@@ -456,7 +507,18 @@ app.patch("/moments/:id", async (c) => {
 
 app.delete("/moments/:id", async (c) => {
   const db = c.get("db");
-  await db.delete(moments).where(eq(moments.id, c.req.param("id")));
+  const id = c.req.param("id");
+  const existing = await db.select({ contentMd: moments.contentMd }).from(moments).where(eq(moments.id, id)).get();
+  if (existing) {
+    const summary = existing.contentMd.replace(/\s+/g, " ").slice(0, 80);
+    await db.batch([
+      createDeletionActivityStatement(db, "删除瞬间", summary),
+      db.delete(moments).where(eq(moments.id, id)),
+      pruneDeletionActivityStatement(db),
+    ]);
+  } else {
+    await db.delete(moments).where(eq(moments.id, id));
+  }
   return c.json({ success: true });
 });
 
@@ -517,7 +579,17 @@ app.patch("/projects/:id", async (c) => {
 
 app.delete("/projects/:id", async (c) => {
   const db = c.get("db");
-  await db.delete(projects).where(eq(projects.id, c.req.param("id")));
+  const id = c.req.param("id");
+  const existing = await db.select({ name: projects.name }).from(projects).where(eq(projects.id, id)).get();
+  if (existing) {
+    await db.batch([
+      createDeletionActivityStatement(db, "删除项目", existing.name),
+      db.delete(projects).where(eq(projects.id, id)),
+      pruneDeletionActivityStatement(db),
+    ]);
+  } else {
+    await db.delete(projects).where(eq(projects.id, id));
+  }
   return c.json({ success: true });
 });
 
@@ -567,7 +639,17 @@ app.patch("/pages/:id", async (c) => {
 
 app.delete("/pages/:id", async (c) => {
   const db = c.get("db");
-  await db.delete(pages).where(eq(pages.id, c.req.param("id")));
+  const id = c.req.param("id");
+  const existing = await db.select({ title: pages.title }).from(pages).where(eq(pages.id, id)).get();
+  if (existing) {
+    await db.batch([
+      createDeletionActivityStatement(db, "删除页面", existing.title),
+      db.delete(pages).where(eq(pages.id, id)),
+      pruneDeletionActivityStatement(db),
+    ]);
+  } else {
+    await db.delete(pages).where(eq(pages.id, id));
+  }
   return c.json({ success: true });
 });
 
@@ -618,7 +700,17 @@ app.patch("/friend-links/:id", async (c) => {
 
 app.delete("/friend-links/:id", async (c) => {
   const db = c.get("db");
-  await db.delete(friendLinks).where(eq(friendLinks.id, c.req.param("id")));
+  const id = c.req.param("id");
+  const existing = await db.select({ name: friendLinks.name }).from(friendLinks).where(eq(friendLinks.id, id)).get();
+  if (existing) {
+    await db.batch([
+      createDeletionActivityStatement(db, "删除友链", existing.name),
+      db.delete(friendLinks).where(eq(friendLinks.id, id)),
+      pruneDeletionActivityStatement(db),
+    ]);
+  } else {
+    await db.delete(friendLinks).where(eq(friendLinks.id, id));
+  }
   return c.json({ success: true });
 });
 

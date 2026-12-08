@@ -5,6 +5,7 @@ import * as schema from "../db/schema";
 import { comments, posts, users } from "../db/schema";
 import { authMiddleware } from "../middleware/auth";
 import { moderateCommentWithConfig } from "../services/ai";
+import { createDeletionActivityStatement, pruneDeletionActivityStatement } from "../services/adminActivity";
 import type { Bindings } from "../types";
 import { getSiteConfig } from "./siteConfig";
 import { z } from "@hono/zod-openapi";
@@ -151,7 +152,11 @@ protectedRoutes.delete("/:id", async (c) => {
     return c.json({ code: 403, message: "无权限删除该评论" }, 403);
   }
 
-  await db.delete(comments).where(eq(comments.id, id));
+  await db.batch([
+    createDeletionActivityStatement(db, "删除评论", comment.targetSlug ? `文章 ${comment.targetSlug}` : "一条评论"),
+    db.delete(comments).where(eq(comments.id, id)),
+    pruneDeletionActivityStatement(db),
+  ]);
 
   return c.json({ success: true, message: "评论已删除" });
 });

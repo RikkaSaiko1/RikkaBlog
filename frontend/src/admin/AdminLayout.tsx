@@ -13,7 +13,6 @@ export type AdminSection =
   | "friends"
   | "comments"
   | "users";
-
 export const adminSections: Array<{ key: AdminSection; title: string; icon: string }> = [
   { key: "dashboard", title: "仪表盘", icon: "⌂" },
   { key: "settings", title: "站点配置", icon: "⚙" },

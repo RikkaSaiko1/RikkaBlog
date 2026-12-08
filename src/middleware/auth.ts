@@ -4,6 +4,7 @@ import { userSessions, users } from "../db/schema";
 import type { Bindings } from "../types";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import * as drizzleSchema from "../db/schema";
+import { hashSessionToken } from "../utils/encryption";
 
 type Variables = {
   db: DrizzleD1Database<typeof drizzleSchema>;
@@ -19,11 +20,15 @@ export const authMiddleware = createMiddleware<{
     return c.json({ success: false, message: "认证令牌缺失" }, 401);
   }
 
-  const sessionToken = authHeader.substring(7);
+  const rawToken = authHeader.substring(7);
   const db = c.get("db");
 
+  // 只存摘要：incoming token 先哈希，再与库里（仅摘要）比对。
+  // 不再兼容明文存量，避免数据库泄漏时令牌可被直接使用。
+  const hashed = await hashSessionToken(rawToken);
+
   const session = await db.query.userSessions.findFirst({
-    where: and(eq(userSessions.sessionToken, sessionToken), gt(userSessions.expiresAt, new Date())),
+    where: and(eq(userSessions.sessionToken, hashed), gt(userSessions.expiresAt, new Date())),
   });
 
   if (!session) {

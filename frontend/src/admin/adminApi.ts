@@ -1,16 +1,12 @@
-import { fetchWithAuth } from "../hooks/useAuth";
+﻿import { fetchWithAuth } from "../hooks/useAuth";
 import { SiteConfig } from "../config/siteConfig";
 
 export type Status = "draft" | "published";
 
-export type AdminStats = {
-  posts: number;
-  moments: number;
-  projects: number;
-  pages: number;
-  friendLinks: number;
-  comments: number;
-  users: number;
+export type AdminStatKey = "posts" | "moments" | "projects" | "pages" | "friendLinks" | "comments" | "users";
+
+export type AdminStats = Record<AdminStatKey, number> & {
+  trends: Record<AdminStatKey, { recent: number; previous: number }>;
 };
 
 export type AdminAnalytics = {
@@ -19,7 +15,8 @@ export type AdminAnalytics = {
 };
 
 export type AdminActivityItem = {
-  type: "post" | "comment" | "moment" | "friend";
+  type: "post" | "comment" | "moment" | "friend" | "delete";
+  label?: string;
   text: string;
   date: string;
 };
@@ -171,6 +168,36 @@ export type AdminUser = {
   email: string | null;
   role: "user" | "admin";
   status: "active" | "banned";
+  isOwner: boolean;
+};
+
+export type AdminUsersResponse = {
+  items: AdminUser[];
+  ownerId: string | null;
+  pagination?: { page: number; pageSize: number; total: number };
+};
+
+// 「检测歌单」返回的逐阶段诊断结果（与后端 diagnoseNeteasePlaylist 一致）。
+// node 是 Cloudflare 出口机房（如 HKG/HK）：网易云按区域限制版权，不知道节点就无法判断是谁在拦。
+export type NeteaseDiagnoseStage = {
+  stage: string;
+  offset: number;
+  returned: number;
+  withUrl?: number;
+};
+
+export type NeteaseDiagnose = {
+  id: string;
+  outboundIp: string | null;
+  playlistName: string | null;
+  detailCode: number | null;
+  trackIds: number;
+  metaCount: number;
+  urlCount: number;
+  deniedByCode: Record<string, number>;
+  stages: NeteaseDiagnoseStage[];
+  verdict: string;
+  node: string | null;
 };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -250,11 +277,16 @@ export const adminApi = {
   updateNavItem: (id: string, body: Partial<Omit<AdminNavItem, "id" | "updatedAt">>) => request<AdminNavItem>(`/api/admin/nav-items/${id}`, json("PATCH", body)),
   reorderNavItems: (ids: string[]) => request<{ success: true }>("/api/admin/nav-items/reorder", json("PATCH", { ids })),
   deleteNavItem: (id: string) => request<{ success: true }>(`/api/admin/nav-items/${id}`, { method: "DELETE" }),
-  comments: () => request<ListResponse<AdminCommentItem>>("/api/admin/comments?page=1&pageSize=100"),
+  comments: (page = 1) => request<ListResponse<AdminCommentItem>>(`/api/admin/comments?page=${page}&pageSize=100`),
   updateComment: (id: string, status: "visible" | "hidden") => request<AdminCommentItem>(`/api/admin/comments/${id}`, json("PATCH", { status })),
-  users: () => request<ListResponse<AdminUser>>("/api/admin/users?page=1&pageSize=100"),
+  deleteComment: (id: string) =>
+    request<{ success: true; message: string }>(`/api/comments/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  users: () => request<AdminUsersResponse>("/api/admin/users?page=1&pageSize=100"),
   updateUserRole: (id: string, role: "user" | "admin") => request<AdminUser>(`/api/admin/users/${id}/role`, json("PATCH", { role })),
   updateUserStatus: (id: string, status: "active" | "banned") => request<AdminUser>(`/api/admin/users/${id}/status`, json("PATCH", { status })),
+  // 歌单诊断：后台手动触发，逐阶段回报取数情况（不走缓存，探测性质）
+  neteaseDiagnose: (id: string) =>
+    request<NeteaseDiagnose>(`/api/admin/music/playlist-diagnose?id=${encodeURIComponent(id)}`),
 };
 
 export function splitLines(value: string): string[] {

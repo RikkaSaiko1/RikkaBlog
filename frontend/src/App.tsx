@@ -3,6 +3,7 @@ import { Link as RouterLink, Outlet, useLocation, useNavigate } from "react-rout
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Footer } from "./components/Footer";
 import { BackgroundEffects } from "./components/BackgroundEffects";
+import { MusicPlayerProvider } from "./components/MusicPlayerProvider";
 import { useAuth } from "./hooks/useAuth";
 import { useSiteConfig } from "./context/SiteConfigProvider";
 import { useAppTheme } from "./context/ThemeContextProvider";
@@ -93,7 +94,7 @@ export default function App() {
   }, [navigate]);
 
   return (
-    <>
+    <MusicPlayerProvider>
       {!isAdminRoute && <BackgroundEffects />}
       <a className="skip-link" href="#app">
         跳到主要内容
@@ -244,6 +245,6 @@ export default function App() {
         <Outlet />
       </main>
       {!isAdminRoute && <Footer />}
-    </>
+    </MusicPlayerProvider>
   );
 }

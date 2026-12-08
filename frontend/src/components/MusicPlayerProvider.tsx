@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+﻿import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLocation } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { contentApi } from "../services/content";
 import { useSiteConfig } from "../context/SiteConfigProvider";
 import { MusicPlayerContext } from "./musicPlayerContext";
@@ -27,7 +28,10 @@ function wrapIndex(current: number, delta: number, length: number) {
 // 卡片本体（含 MUI 图标等依赖）按需加载，见 MusicPlayer.tsx；这里只保留常驻布局所需的
 // Provider 与 audio 元素，避免每个路由都被播放器 UI 的依赖撑大首屏。
 export function MusicPlayerProvider({ children }: { children: ReactNode }) {
+  const location = useLocation();
+  const isAdminRoute = location.pathname.startsWith("/admin");
   const config = useSiteConfig().musicConfig;
+  const queryClient = useQueryClient();
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
@@ -38,12 +42,16 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState("");
   const [seeking, setSeeking] = useState<number | null>(null);
   const [index, setIndex] = useState(0);
+  const refreshAttemptRef = useRef<{ playlistId: string; attempted: boolean }>({ playlistId: "", attempted: false });
+  const retryAfterRefreshRef = useRef(false);
+  const refreshNoticeRef = useRef("");
+  const playbackIntentRef = useRef(false);
 
   const playlistId = config.playlistId.trim();
   const playlistQuery = useQuery({
     queryKey: ["netease-playlist", playlistId],
     queryFn: () => contentApi.neteasePlaylist(playlistId),
-    enabled: playlistId.length > 0,
+    enabled: !isAdminRoute && playlistId.length > 0,
     staleTime: 10 * 60 * 1000,
     retry: false,
   });
@@ -82,7 +90,22 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     setPlaying(false);
     setCurrent(0);
     setDuration(0);
-    setError("");
+    const notice = refreshNoticeRef.current;
+    refreshNoticeRef.current = "";
+    setError(notice);
+
+    const shouldResume = retryAfterRefreshRef.current && playbackIntentRef.current;
+    retryAfterRefreshRef.current = false;
+    if (shouldResume) {
+      audio.play().then(
+        () => setPlaying(true),
+        () => {
+          playbackIntentRef.current = false;
+          setPlaying(false);
+          setError("播放链接已更新，但自动重试失败，请手动播放");
+        },
+      );
+    }
   }, [src]);
 
   // 歌单索引越界（换过歌单）时回到第一首
@@ -91,7 +114,10 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   }, [playlistMode, index, tracks.length]);
 
   const toggle = () => {
-    toggleAudio(audioRef.current, () => {
+    const audio = audioRef.current;
+    playbackIntentRef.current = Boolean(audio?.paused);
+    toggleAudio(audio, () => {
+      playbackIntentRef.current = false;
       setPlaying(false);
       setError("音频无法自动播放，请再点一次");
     });
@@ -104,6 +130,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const step = (delta: number) => {
     if (!playlistMode) return;
     const wasPlaying = !audioRef.current?.paused;
+    playbackIntentRef.current = wasPlaying;
     setIndex((previous) => wrapIndex(previous, delta, tracks.length));
     if (wasPlaying) {
       // 等 React 把新 src 写进 DOM、effect 里 load() 之后再 play。
@@ -114,6 +141,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const pick = (target: number) => {
     if (!playlistMode) return;
     const wasPlaying = !audioRef.current?.paused;
+    playbackIntentRef.current = wasPlaying;
     setIndex(target);
     if (wasPlaying) requestAnimationFrame(() => audioRef.current?.play().catch(() => undefined));
   };
@@ -175,12 +203,60 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         loop={config.loop && !playlistMode}
         onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || 0)}
         onTimeUpdate={(event) => setCurrent(event.currentTarget.currentTime)}
-        onEnded={() => (playlistMode ? step(1) : setPlaying(false))}
+        onEnded={() => {
+          if (playlistMode) step(1);
+          else {
+            playbackIntentRef.current = false;
+            setPlaying(false);
+          }
+        }}
         onError={() => {
-          setPlaying(false);
+          const audio = audioRef.current;
           // 连点下一首会中止上一首的请求并触发一次 error，但那时 src 已是新歌，
           // 这个 error 不该显示。中止不会留下 error 对象，只有真的加载失败才有。
-          if (audioRef.current?.error) setError(playlistMode ? "该曲目无法播放，请手动切换" : "音频加载失败，请检查地址");
+          if (!audio?.error) return;
+
+          const failedTrack = track;
+          const mediaErrorCode = audio.error.code;
+          if (playlistMode && failedTrack && (mediaErrorCode === 2 || mediaErrorCode === 4)) {
+            if (refreshAttemptRef.current.playlistId !== playlistId) {
+              refreshAttemptRef.current = { playlistId, attempted: false };
+            }
+
+            if (!refreshAttemptRef.current.attempted) {
+              refreshAttemptRef.current.attempted = true;
+              retryAfterRefreshRef.current = false;
+              refreshNoticeRef.current = "";
+              setPlaying(false);
+              setError("播放链接异常，正在尝试刷新");
+
+              void contentApi
+                .refreshNeteasePlaylist(playlistId)
+                .then((refreshedPlaylist) => {
+                  const refreshedTrack = refreshedPlaylist.tracks.find((item) => item.id === failedTrack.id);
+                  if (!refreshedTrack || refreshedTrack.url === failedTrack.url) {
+                    playbackIntentRef.current = false;
+                    setError("刷新后播放地址仍不可用，请切换曲目");
+                    return;
+                  }
+
+                  const shouldResume = playbackIntentRef.current;
+                  refreshNoticeRef.current = shouldResume ? "" : "播放链接已更新，请点击播放重试";
+                  retryAfterRefreshRef.current = shouldResume;
+                  queryClient.setQueryData(["netease-playlist", playlistId], refreshedPlaylist);
+                })
+                .catch(() => {
+                  playbackIntentRef.current = false;
+                  retryAfterRefreshRef.current = false;
+                  setError("刷新播放链接失败，请稍后重试或切换曲目");
+                });
+              return;
+            }
+          }
+
+          playbackIntentRef.current = false;
+          setPlaying(false);
+          setError(playlistMode ? "该曲目无法播放，请手动切换" : "音频加载失败，请检查地址");
         }}
       />
       {children}

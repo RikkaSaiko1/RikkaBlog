@@ -24,8 +24,6 @@ export type AiConfig = {
   model?: string | null;
   visionModel?: string | null;
   systemPrompt?: string | null;
-  maxTokens?: number | null;
-  temperature?: number | null;
 };
 
 type ChatResult = {
@@ -102,8 +100,7 @@ export async function listModelsWithConfig(config: AiConfig): Promise<string[]> 
 async function runChatWithConfig(
   config: AiConfig,
   messages: ChatMessage[],
-  temperature?: number,
-  options?: { jsonMode?: boolean; minTokens?: number },
+  options?: { jsonMode?: boolean },
 ): Promise<ChatResult> {
   const apiKey = config.apiKey?.trim();
   if (!apiKey) {
@@ -112,12 +109,6 @@ async function runChatWithConfig(
 
   const baseUrl = config.baseUrl?.trim() || defaultBaseUrl;
   const model = config.model?.trim() || defaultModel;
-  // 长输出任务（写正文/多字段 JSON）需要足够的 token 预算；思考型模型的推理也计入 max_tokens，
-  // 因此对配置值取下限，避免站点配置里的默认小值把输出截断成残片
-  const maxTokens =
-    config.maxTokens != null && options?.minTokens != null
-      ? Math.max(config.maxTokens, options.minTokens)
-      : config.maxTokens ?? undefined;
 
   // 部分上游/网关不支持 response_format 参数会直接返回 4xx/5xx，遇到这种情况去掉该参数重试一次
   const jsonModeAttempts = options?.jsonMode ? [true, false] : [false];
@@ -136,8 +127,6 @@ async function runChatWithConfig(
         },
         body: JSON.stringify({
           model,
-          max_tokens: maxTokens,
-          temperature: temperature ?? config.temperature ?? 0.3,
           messages,
           ...(useJsonMode ? { response_format: { type: "json_object" } } : {}),
         }),
@@ -170,10 +159,24 @@ async function runChatWithConfig(
     }
 
     const data = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{ message?: { content?: unknown } }>;
     };
-
-    const text = data.choices?.[0]?.message?.content?.trim();
+    const rawContent = data.choices?.[0]?.message?.content;
+    const text =
+      typeof rawContent === "string"
+        ? rawContent.trim()
+        : Array.isArray(rawContent)
+          ? rawContent
+              .map((part) => {
+                if (typeof part === "string") return part;
+                if (part && typeof part === "object" && "text" in part && typeof part.text === "string") {
+                  return part.text;
+                }
+                return "";
+              })
+              .join("")
+              .trim()
+          : "";
     if (!text) {
       throw new Error("AI 返回为空");
     }
@@ -217,7 +220,7 @@ export async function chatWithConfig(
   const result = await runChatWithConfig(config, [
     { role: "system", content: `${systemPrompt}${articleContext}` },
     ...messages,
-  ], undefined, { minTokens: 2048 });
+  ]);
   return result.text;
 }
 
@@ -296,7 +299,7 @@ export async function completePostWithConfig(
 
   // 轻量模型输出不稳定（偶发丢字段/包裹多余文本），失败时自动重试，最多 3 次
   return withRetry(async (attempt) => {
-    const result = await runChatWithConfig(config, messages, 0.4, { jsonMode: true, minTokens: 2048 });
+    const result = await runChatWithConfig(config, messages, { jsonMode: true });
     const parsed = extractJsonObject(result.text, attempt, "AI 补全");
 
     const output: AiCompletePostResponse = {};
@@ -332,10 +335,12 @@ export async function moderateCommentWithConfig(config: AiConfig, content: strin
         },
         { role: "user", content },
       ],
-      0,
     );
-    const parsed = JSON.parse(result.text) as { flagged?: boolean; reason?: string | null };
-    return { flagged: Boolean(parsed.flagged), reason: parsed.reason ?? null };
+    const parsed = extractJsonObject(result.text, 1, "评论 AI 审核");
+    const flagged =
+      parsed.flagged === true || (typeof parsed.flagged === "string" && parsed.flagged.toLowerCase() === "true");
+    const reason = typeof parsed.reason === "string" ? parsed.reason : null;
+    return { flagged, reason };
   } catch (error) {
     console.warn("评论 AI 审核失败，已降级放行", error);
     return { flagged: false, reason: null };
@@ -376,8 +381,6 @@ export async function polishMomentWithConfig(
         },
         { role: "user", content: clipContent(contentMd) },
       ],
-      0.6,
-      { minTokens: 2048 },
     );
 
     // 兜底剥离模型偶发包裹的代码围栏
@@ -414,8 +417,7 @@ export async function completeProjectWithConfig(
         },
         { role: "user", content: `【项目资料开始】\n${clipContent(enriched, 6000)}\n【项目资料结束】\n请把以上资料提取为 JSON。` },
       ],
-      0.3,
-      { jsonMode: true, minTokens: 2048 },
+      { jsonMode: true },
     );
 
     const parsedRaw = extractJsonObject(result.text, attempt, "项目 AI 补全");
@@ -472,8 +474,6 @@ export async function polishPageWithConfig(
         },
         { role: "user", content: clipContent(contentMd) },
       ],
-      0.7,
-      { minTokens: 8192 },
     );
 
     const optimized = stripCodeFence(result.text);
@@ -516,8 +516,7 @@ export async function generatePageWithConfig(config: AiConfig, title: string): P
           },
           { role: "user", content: `页面标题：${title}\n请仅输出 JSON，contentMd 中必须包含完整正文。` },
         ],
-        0.6,
-        { jsonMode: true, minTokens: 4096 },
+        { jsonMode: true },
       );
 
       const parsed = extractJsonObject(result.text, attempt, "页面 AI 生成");
@@ -548,8 +547,6 @@ export async function generatePageWithConfig(config: AiConfig, title: string): P
           },
           { role: "user", content: `页面标题：${title}\n请直接输出完整正文（第 ${attempt} 次请求）。` },
         ],
-        0.6,
-        { minTokens: 4096 },
       );
       const contentMd = stripCodeFence(writing.text);
       if (contentMd.length < 50) {
@@ -600,7 +597,6 @@ export async function polishFriendLinkWithConfig(
             content: `网址：${url}\n网页元信息：标题：${meta?.title || "无"}；描述：${meta?.description || "无"}；站点名：${meta?.siteName || "无"}\n请仅输出 JSON。`,
           },
         ],
-        0.2,
         { jsonMode: true },
       );
       const parsed = extractJsonObject(result.text, attempt, "友链 AI 补全");

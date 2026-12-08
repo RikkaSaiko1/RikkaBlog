@@ -2,9 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Box } from "@mui/material";
 import rehypeRaw from "rehype-raw";
+import rehypeHighlight from "rehype-highlight";
+import { all as highlightLanguages } from "lowlight";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { videoUrlToEmbed } from "../utils/videoEmbed";
+import "highlight.js/styles/github-dark.css";
+import "@fontsource-variable/noto-sans-sc/wght.css";
 
 function decodeHtmlEntities(value: string) {
   return value
@@ -126,10 +130,14 @@ export function MarkdownView({ content }: { content: string }) {
           borderRadius: 0.5,
           bgcolor: theme.palette.mode === "light" ? "rgba(33, 56, 98, 0.09)" : "action.hover",
           color: "text.primary",
-          fontFamily: "monospace",
+          fontFamily:
+            '"Cascadia Code", "Noto Sans Mono CJK SC", "Source Han Mono SC", "SFMono-Regular", Menlo, Consolas, "Courier New", "Liberation Mono", "Noto Sans SC Variable", "Noto Sans SC", "Microsoft YaHei", "PingFang SC", monospace',
+          fontSize: "0.92em",
+          fontSizeAdjust: "from-font",
         },
         "& pre": {
           p: 1.5,
+          colorScheme: "dark",
           border: "1px solid",
           borderColor: theme.palette.mode === "light" ? "rgba(112, 137, 194, 0.28)" : "divider",
           borderRadius: 1,
@@ -139,6 +147,9 @@ export function MarkdownView({ content }: { content: string }) {
           boxShadow: theme.palette.mode === "light" ? "0 14px 34px rgba(34, 49, 87, 0.16)" : "none",
         },
         "& pre code": { p: 0, bgcolor: "transparent", color: "inherit" },
+        "@supports not (font-size-adjust: from-font)": {
+          "& code": { fontSize: "0.92em", lineHeight: 1.7 },
+        },
         "& blockquote": { borderLeft: "4px solid", borderColor: "divider", pl: 1.5, color: "text.secondary", m: 0 },
         "& table": { width: "100%", borderCollapse: "collapse", my: 2 },
         "& th, & td": { border: "1px solid", borderColor: "divider", p: 1 },
@@ -147,7 +158,7 @@ export function MarkdownView({ content }: { content: string }) {
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeRaw]}
+        rehypePlugins={[rehypeRaw, [rehypeHighlight, { languages: highlightLanguages }]]}
         urlTransform={urlTransform}
         components={{
           // 图片语法指向视频文件时渲染为播放器，其余保持 <img>

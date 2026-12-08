@@ -139,7 +139,12 @@ img {
   position: sticky;
   top: 0;
   z-index: 40;
-  border-bottom: 1px solid var(--line);
+  /* 底边线改用 inset 阴影画，不再用 border-bottom：border 会叠加在
+     .header-inner 的 min-height:var(--header-height) 之外，让顶栏实测变成 77px，
+     而后台壳层按 var(--header-height)=76px 算高，差出的 1px 就在窗口底部
+     留下一条永远填不上的缝。inset shadow 不占布局。 */
+  border-bottom: 0;
+  box-shadow: inset 0 -1px 0 var(--line);
   background: color-mix(in srgb, var(--paper) 92%, transparent);
   /* sticky + backdrop-filter 会被页面任意一处重绘连带重算模糊快照，切歌时
      表现为顶栏闪一下。will-change 把它提升为独立合成层，下游重绘不再波及。
@@ -759,7 +764,7 @@ body.admin-mode #app {
 }
 
 .archive-card:hover {
-  border-color: var(--ink);
+  border-color: var(--accent);
   transform: translateX(5px);
 }
 
@@ -774,6 +779,13 @@ body.admin-mode #app {
 .archive-card h3 {
   margin: 0;
   font: 700 23px/1.25 var(--font-display);
+}
+
+.archive-card header .note-date {
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .archive-card p {
@@ -830,6 +842,65 @@ body.admin-mode #app {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
+}
+
+.comment-meta {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+
+.comment-delete-trigger {
+  min-height: 24px;
+  padding: 0 4px;
+  cursor: pointer;
+}
+
+.comment-delete-dialog {
+  width: min(440px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 12px 12px 0 rgb(0 0 0 / 18%);
+}
+
+.comment-delete-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.comment-delete-dialog::backdrop {
+  overflow: hidden;
+  background: rgb(12 23 21 / 65%);
+  overscroll-behavior: contain;
+  backdrop-filter: blur(4px);
+}
+
+.comment-delete-dialog h2 {
+  margin: 0;
+  font: 700 24px/1.2 var(--font-display);
+}
+
+.comment-delete-dialog p {
+  margin: 16px 0 0;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.comment-delete-dialog .comment-delete-error {
+  color: var(--accent);
+}
+
+.comment-delete-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
 }
 
 .result-card h3,
@@ -1188,6 +1259,8 @@ kbd { padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; color
      下限值：admin 顶栏两列内容比下限高十几像素，用下限会把壳层撑得比视口还高，
      矮视口下整页就溢出一条滚动条。量不到的场合（JS 未执行）退回下限值。 */
   min-height: calc(100vh - var(--admin-header-height, var(--header-height)));
+  /* 后台工作区铺满视口，避免侧栏和主内容区高度不一致。 */
+  margin-bottom: 0;
 }
 
 .admin-sidebar {
@@ -1668,11 +1741,13 @@ body::before {
   backdrop-filter: blur(30px) saturate(155%);
 }
 /* Hero 与音乐播放器的双栏布局：列宽与下方 feature-grid 保持一致，
-   使左栏与左上大卡片同宽、右栏与右侧小卡片同宽，且两栏等高对齐 */
+   使左栏与左上大卡片同宽、右栏与右侧小卡片同宽 */
+/* 两栏等高拉伸：右栏天气卡 149 + 播放器 183 + 间距 16 = 348px，
+   左栏按自然高只有约 255px，start 会让两栏底部错开 93px；
+   stretch 后 .hero 用 flex + justify-content:center 把内容在中段排布，
+   卡片底部与右栏底部完全对齐。 */
 .hero-row {
   display: grid;
-  /* 两栏等高对齐。右栏的错误提示是绝对定位、不占布局高度，
-     所以它出现/消失都不会改变右栏高度，stretch 也就不会带着左栏一起跳。 */
   align-items: stretch;
   margin: 20px 0 60px;
   gap: 24px;
@@ -1680,18 +1755,23 @@ body::before {
 }
 
 .hero-row .hero {
+  display: flex;
   width: auto;
   min-height: 0;
+  flex-direction: column;
+  justify-content: center;
   margin: 0;
-  padding-top: clamp(32px, 3.4vw, 46px);
-  padding-bottom: clamp(32px, 3.4vw, 46px);
+  padding-top: 30px;
+  padding-bottom: 30px;
 }
 
-/* 右栏：天气卡片在上、音乐播放器在下，整体贴左栏底部对齐 */
+/* 右栏贴 hero-row 底部对齐：align-content:end 让天气卡 + 播放器整体靠行底，
+   配合 hero-row 的 stretch，两栏底部落在同一条线上。 */
 .hero-aside {
   display: grid;
   align-content: end;
   gap: 16px;
+  height: 100%;
 }
 
 /* 玻璃层单独放在伪元素上：backdrop-filter 会让「它自身及所有后代」共用一个
@@ -1701,11 +1781,11 @@ body::before {
 .music-player {
   position: relative;
   display: grid;
-  gap: 18px;
-  padding: 22px 24px 24px;
+  gap: 14px;
+  padding: 16px 20px 20px;
   overflow: hidden;
   border: 1px solid var(--glass-border);
-  border-radius: 28px;
+  border-radius: 24px;
   isolation: isolate;
 }
 
@@ -1749,20 +1829,20 @@ body::before {
 .music-player-top {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
 }
 
 .music-player-cover {
   display: grid;
-  width: 64px;
-  height: 64px;
+  width: 48px;
+  height: 48px;
   flex: none;
   place-items: center;
   border: 1px solid var(--glass-border);
-  border-radius: 18px;
+  border-radius: 14px;
   background: rgb(255 255 255 / 10%);
   box-shadow: inset 0 1px 0 var(--glass-highlight);
-  font-size: 22px;
+  font-size: 18px;
   overflow: hidden;
 }
 
@@ -2070,15 +2150,15 @@ body::before {
 .music-player-controls {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   /* 避开在 🔊 / ⏭ 图标上按下拖动时触发的文本选区蓝底 */
   user-select: none;
 }
 
 .music-player-toggle {
   display: grid;
-  width: 52px;
-  height: 52px;
+  width: 44px;
+  height: 44px;
   flex: none;
   place-items: center;
   border: 1px solid var(--glass-border);
@@ -2086,7 +2166,7 @@ body::before {
   background: linear-gradient(145deg, rgb(124 140 255 / 88%), rgb(242 111 165 / 86%));
   box-shadow: 0 10px 26px rgb(1 7 29 / 32%), inset 0 1px 0 var(--glass-highlight);
   color: white;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1;
   cursor: pointer;
   transition: transform 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
@@ -2108,13 +2188,13 @@ body::before {
 
 .music-player-skip {
   display: grid;
-  width: 38px;
-  height: 38px;
+  width: 32px;
+  height: 32px;
   flex: none;
   place-items: center;
   padding: 0;
   color: var(--ink);
-  font-size: 15px;
+  font-size: 13px;
   cursor: pointer;
   border: 1px solid var(--glass-border);
   border-radius: 50%;
@@ -2293,11 +2373,11 @@ body::before {
 .weather-card {
   position: relative;
   display: grid;
-  gap: 12px;
-  padding: 18px 20px;
+  gap: 10px;
+  padding: 14px 18px;
   overflow: hidden;
   border: 1px solid var(--glass-border);
-  border-radius: 24px;
+  border-radius: 20px;
   background:
     linear-gradient(145deg, rgb(255 255 255 / 11%), transparent 48%),
     var(--glass);
@@ -2347,19 +2427,19 @@ body::before {
   display: flex;
   align-items: center;
   min-width: 0;
-  gap: 12px;
+  gap: 10px;
 }
 
 .weather-card-icon {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
   flex: none;
   place-items: center;
 }
 
 .weather-card-glyph {
-  font-size: 30px;
+  font-size: 24px;
   line-height: 1;
 }
 
@@ -2372,7 +2452,7 @@ body::before {
 
 .weather-card-temp strong {
   font-family: var(--font-display);
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 800;
   letter-spacing: -0.02em;
   line-height: 1;
@@ -2402,38 +2482,19 @@ body::before {
 
 /* 定位来源徽标：定位不准时用户第一反应是「它按什么算的」，直接标在卡片上。
    颜色只走变量——浅色主题下玻璃底色接近白，写死的浅色会彻底看不见。 */
-.weather-card-source {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 6px;
-  padding: 1px 5px;
-  border: 1px solid var(--glass-border);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 8%);
-  color: var(--muted);
-  font-size: 9px;
-  letter-spacing: 0.1em;
-  vertical-align: 1px;
-}
-
-/* 浅色主题：玻璃底已经是接近白的浅色，徽标底要压暗才看得出边界 */
-[data-theme="light"] .weather-card-source {
-  background: rgb(34 54 93 / 8%);
-}
-
 .weather-card-meta {
   display: grid;
   margin: 0;
-  gap: 10px;
+  gap: 8px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding-top: 12px;
+  padding-top: 9px;
   border-top: 1px solid var(--glass-border);
 }
 
 .weather-card-meta div {
   display: grid;
   min-width: 0;
-  gap: 3px;
+  gap: 2px;
 }
 
 .weather-card-meta dt {
@@ -2444,8 +2505,9 @@ body::before {
 .weather-card-meta dd {
   margin: 0;
   overflow: hidden;
+  color: var(--ink);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2456,7 +2518,7 @@ body::before {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 62px;
+  min-height: 52px;
   color: var(--muted);
   font-size: 13px;
 }
@@ -2491,7 +2553,6 @@ body::before {
   }
 }
 
-
 .hero::before {
   position: absolute;
   top: -90px;
@@ -2513,8 +2574,8 @@ body::before {
   width: max-content;
   align-items: center;
   gap: 12px;
-  margin: 26px 0 16px;
-  padding: 8px 14px 8px 8px;
+  margin: 0 0 14px;
+  padding: 6px 14px 6px 6px;
   border: 1px solid var(--glass-border);
   border-radius: 999px;
   background: rgb(255 255 255 / 8%);
@@ -2545,9 +2606,9 @@ body::before {
 
 .display-title {
   max-width: 680px;
-  margin-top: 10px;
+  margin: 0 0 14px;
   font-family: var(--font-display);
-  font-size: clamp(36px, 4.2vw, 56px);
+  font-size: clamp(34px, 4vw, 52px);
   font-weight: 900;
   line-height: 1.02;
   letter-spacing: -0.065em;
@@ -2760,6 +2821,11 @@ body::before {
   border-radius: 0 18px 18px 0;
   background: rgb(79 218 214 / 13%);
   backdrop-filter: blur(18px);
+}
+
+.article-summary {
+  background: color-mix(in oklab, var(--header-base) 88%, var(--teal) 12%);
+  backdrop-filter: none;
 }
 
 .article-body {
@@ -3809,7 +3875,7 @@ body::before {
 .admin-filter-row > small { color: #657491; font: 700 9px/1 var(--font-mono); white-space: nowrap; }
 .table-wrap { border-color: rgb(211 224 255 / 11%); border-radius: 18px; background: rgb(14 23 44 / 82%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%); }
 .data-table { min-width: 920px; }
-.data-table th { padding: 12px 15px; background: rgb(4 10 24 / 24%); color: #687795; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; }
+.data-table th { padding: 12px 15px; background: rgb(4 10 24 / 24%); color: #687795; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
 .data-table td { padding: 14px 15px; border-color: rgb(211 224 255 / 8%); color: #aab6ce; font-size: 11px; vertical-align: middle; }
 .data-table tbody tr:hover { background: rgb(119 132 255 / 5%); }
 .admin-cell { display: flex; min-width: 180px; align-items: center; gap: 10px; }
@@ -4320,6 +4386,321 @@ body::before {
   }
 }
 
+.admin-main .comment-list-paper {
+  overflow: visible;
+  padding: 12px;
+  border-color: var(--admin-border, rgb(211 224 255 / 11%));
+  border-radius: 18px;
+  background: var(--admin-panel, rgb(14 23 44 / 82%));
+}
+
+.admin-main .comment-card-list {
+  --comment-card-min-width: 320px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--comment-card-min-width)), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-main .comment-card-list > li {
+  min-width: 0;
+}
+
+.admin-main .comment-load-more {
+  display: flex;
+  min-height: 56px;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+.admin-main .comment-load-more .MuiButton-root {
+  min-width: 140px;
+  min-height: 40px;
+  border-color: var(--admin-border, rgb(211 224 255 / 14%));
+  border-radius: 10px;
+  color: var(--admin-text, #dce3f4);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: none;
+}
+
+.admin-main .comment-card {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  container-name: comment-card;
+  container-type: inline-size;
+  padding: 16px;
+  border: 1px solid var(--admin-border, rgb(211 224 255 / 12%));
+  border-radius: 15px;
+  background:
+    linear-gradient(135deg, rgb(124 136 255 / 5%), transparent 58%),
+    var(--admin-panel-strong, rgb(17 27 50 / 88%));
+  transition: border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+}
+
+.admin-main .comment-card:hover {
+  transform: translateY(-1px);
+  border-color: rgb(145 156 255 / 36%);
+  box-shadow: 0 10px 24px rgb(0 5 22 / 12%);
+}
+
+.admin-main .comment-card-header,
+.admin-main .comment-card-author,
+.admin-main .comment-card-badges,
+.admin-main .comment-card-footer,
+.admin-main .comment-card-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+
+.admin-main .comment-card-header,
+.admin-main .comment-card-footer {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-main .comment-card-author {
+  gap: 10px;
+}
+
+.admin-main .comment-card-avatar {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  place-items: center;
+  border: 1px solid rgb(139 151 255 / 28%);
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgb(124 136 255 / 22%), rgb(255 122 173 / 11%));
+  color: #c8ceff;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.admin-main .comment-card-author-copy {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.admin-main .comment-card-author-copy strong {
+  overflow: hidden;
+  color: var(--admin-text, #edf1fa);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-main .comment-card-author-copy time {
+  color: var(--admin-muted, #8291ae);
+  font-size: 10px;
+}
+
+.admin-main .comment-card-badges {
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.admin-main .comment-card-index {
+  color: var(--admin-muted, #72809e);
+  font: 700 10px/1 var(--font-mono, monospace);
+}
+
+.admin-main .comment-card-body {
+  min-width: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid rgb(139 151 255 / 38%);
+}
+
+.admin-main .comment-card-content {
+  display: -webkit-box;
+  overflow: clip;
+  margin: 0;
+  color: var(--admin-text, #edf1fa);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.admin-main .comment-card-expand.MuiButton-root {
+  min-width: 24px;
+  min-height: 28px;
+  margin: 4px 0 0 -6px;
+  padding: 3px 6px;
+  color: #9da8ff;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.admin-main .comment-card-post {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.admin-main .comment-card-post > span {
+  color: var(--admin-muted, #72809e);
+  font-size: 9px;
+}
+
+.admin-main .comment-card-post > strong {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--admin-text, #cbd4eb);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.admin-main .comment-card-actions {
+  flex: 0 0 auto;
+  gap: 7px;
+}
+
+.admin-main .comment-card-actions .MuiButton-root {
+  min-width: 82px;
+  min-height: 36px;
+  margin: 0;
+  padding: 6px 10px;
+  border-color: var(--admin-border, rgb(211 224 255 / 14%));
+  border-radius: 9px;
+  color: var(--admin-text, #dce3f4);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.admin-main .comment-card-actions .comment-card-toggle:hover {
+  border-color: rgb(145 156 255 / 46%);
+  background: rgb(124 136 255 / 10%);
+}
+
+.admin-main .comment-card-actions .comment-card-delete {
+  border-color: rgb(255 117 151 / 26%);
+  color: #ff9db8;
+}
+
+.admin-main .comment-card-actions .comment-card-delete:hover {
+  border-color: rgb(255 117 151 / 48%);
+  background: rgb(255 103 145 / 9%);
+}
+
+.admin-main .comment-card-actions .MuiButton-startIcon {
+  margin-inline-end: 5px;
+  margin-inline-start: 0;
+}
+
+.admin-main .comment-card-actions .MuiSvgIcon-root {
+  font-size: 16px;
+}
+
+[data-theme="light"] .admin-main .comment-list-paper {
+  background: var(--admin-panel);
+  box-shadow: inset 0 1px 0 white;
+}
+
+[data-theme="light"] .admin-main .comment-card {
+  border-color: rgb(55 76 122 / 12%);
+  background:
+    linear-gradient(135deg, rgb(107 121 232 / 5%), transparent 58%),
+    rgb(255 255 255 / 74%);
+  box-shadow: 0 5px 16px rgb(43 61 101 / 5%);
+}
+
+[data-theme="light"] .admin-main .comment-card:hover {
+  border-color: rgb(103 117 219 / 32%);
+  box-shadow: 0 10px 24px rgb(43 61 101 / 10%);
+}
+
+[data-theme="light"] .admin-main .comment-card-avatar {
+  border-color: rgb(103 117 219 / 20%);
+  background: linear-gradient(145deg, rgb(107 121 232 / 13%), rgb(255 122 173 / 9%));
+  color: #5362c8;
+}
+
+[data-theme="light"] .admin-main .comment-card-expand.MuiButton-root {
+  color: #5362c8;
+}
+
+[data-theme="light"] .admin-main .comment-card-actions .MuiButton-root {
+  color: var(--admin-text);
+}
+
+[data-theme="light"] .admin-main .comment-card-actions .comment-card-delete {
+  color: #b4234a;
+}
+
+@container comment-table (max-width: 580px) {
+  .admin-main .comment-list-paper {
+    padding: 8px;
+  }
+
+  .admin-main .comment-card {
+    gap: 10px;
+    padding: 13px;
+  }
+}
+
+@container comment-card (max-width: 340px) {
+  .admin-main .comment-card-header,
+  .admin-main .comment-card-footer {
+    align-items: flex-start;
+  }
+
+  .admin-main .comment-card-header {
+    gap: 8px;
+  }
+
+  .admin-main .comment-card-badges {
+    gap: 5px;
+  }
+
+  .admin-main .comment-card-footer {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .admin-main .comment-card-post {
+    width: 100%;
+  }
+
+  .admin-main .comment-card-actions {
+    width: 100%;
+  }
+
+  .admin-main .comment-card-actions .MuiButton-root {
+    min-height: 42px;
+    flex: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .admin-main .comment-card-actions .MuiButton-root {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-main .comment-card {
+    transition: none;
+  }
+
+  .admin-main .comment-card:hover {
+    transform: none;
+  }
+}
+
 /* 后台分页条移动端统一布局：窄屏下所有分页条（评论 / 用户 / …）都用同一套排布。
    单行「上一页 | 计数  第[n]/N页 | 下一页」——计数与跳转并排居中，
    夹在上一页与下一页之间。用 flex + 两侧 auto 外边距把按钮顶到两端，
@@ -4373,406 +4754,6 @@ body::before {
   }
 }
 
-/* 后台日志控制台（操作记录 / AI 后台共用）：黑底等宽终端，长文本整段铺开不截断 */
-.log-console {
-  position: relative;
-  border: 1px solid rgb(211 224 255 / 11%);
-  border-radius: 20px;
-  background: rgb(8 13 28 / 88%);
-  overflow: hidden;
-}
-
-/* 顶栏：三色圆点 + 标题 + 右侧操作区（刷新 / 实时刷新 / 筛选） */
-.log-console-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  border-bottom: 1px solid rgb(211 224 255 / 11%);
-  background: rgb(13 20 41 / 92%);
-}
-
-.log-console-dots {
-  display: inline-flex;
-  gap: 5px;
-}
-
-.log-console-dots i {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #ff5f57;
-}
-
-.log-console-dots i:nth-child(2) {
-  background: #febc2e;
-}
-
-.log-console-dots i:nth-child(3) {
-  background: #28c840;
-}
-
-.log-console-title {
-  color: #687795;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-}
-
-.log-console-count {
-  color: #72809e;
-  font-size: 11px;
-}
-
-.log-console-spacer {
-  flex: 1;
-}
-
-/* 操作区里的按钮沿用 .button 规格，只在深色底上压一档尺寸 */
-.log-console-actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.log-console-actions .button {
-  padding: 3px 10px;
-  border-radius: 7px;
-  font-size: 11px;
-}
-
-.log-refresh-interval {
-  display: inline-flex;
-  width: 79px;
-  height: 44px;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding: 0 4px;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  background: var(--control);
-  color: inherit;
-  font-size: 10px;
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.log-refresh-interval input {
-  width: 42px;
-  min-width: 0;
-  height: 28px;
-  padding: 0 3px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  text-align: center;
-}
-
-.log-refresh-interval input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.log-refresh-interval input[aria-invalid="true"] {
-  border-color: var(--accent);
-}
-
-.log-refresh-interval-error {
-  flex-basis: 100%;
-  color: var(--accent);
-  font-size: 11px;
-  text-align: center;
-}
-
-.audit-filter-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.audit-filter-trigger.active {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.audit-log-toolbar-actions .button:hover {
-  transform: none;
-}
-
-.audit-refresh-toggle.is-running {
-  border-color: rgb(239 68 68 / 42%);
-  background: color-mix(in srgb, var(--control) 78%, #e5484d);
-  color: #e5484d;
-}
-
-.audit-refresh-toggle.is-running:hover {
-  border-color: rgb(239 68 68 / 62%);
-  background: color-mix(in srgb, var(--control) 68%, #e5484d);
-}
-
-.audit-refresh-toggle.is-paused {
-  border-color: rgb(34 197 94 / 42%);
-  background: color-mix(in srgb, var(--control) 78%, #22a447);
-  color: #22a447;
-}
-
-.audit-refresh-toggle.is-paused:hover {
-  border-color: rgb(34 197 94 / 62%);
-  background: color-mix(in srgb, var(--control) 68%, #22a447);
-}
-
-/* 屏幕区：高度 = 视口 − 顶栏 − 后台标题区(eyebrow+h1+副标题) − 控制台自己的顶栏，
-   由 --admin-header-height 推出来，而不是写死 220px：标题区换行/换设备时不会撑出页面滚动条 */
-.log-console-screen {
-  height: calc(100vh - var(--admin-header-height, 68px) - 176px - 37px);
-  min-height: 220px;
-  padding: 12px 14px 16px;
-  overflow-y: auto;
-  border-radius: 0 0 19px 19px;
-  background: rgb(6 10 24 / 96%);
-  overscroll-behavior: contain;
-  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, "Cascadia Mono", monospace;
-  font-size: 12px;
-  line-height: 1.65;
-  color: #7ee787;
-  -webkit-font-smoothing: antialiased;
-}
-
-.admin-shell.admin-shell-logs {
-  height: calc(100vh - var(--admin-header-height, var(--header-height)) - 16px);
-  min-height: 0;
-  overflow: hidden;
-}
-
-.admin-main.admin-main-logs {
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
-  overflow: hidden;
-  padding-bottom: 0;
-}
-
-.admin-main-logs > .admin-heading {
-  position: static;
-  margin-bottom: 8px;
-}
-
-.admin-main-logs > .MuiStack-root {
-  min-height: 0;
-  flex: 1;
-  overflow: hidden;
-}
-
-.admin-main-logs > .MuiStack-root > .MuiBox-root {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-}
-
-.admin-main-logs > .MuiStack-root > .MuiBox-root > .MuiStack-root {
-  min-height: 0;
-  flex: 0 0 auto;
-  margin-bottom: 4px !important;
-}
-
-.admin-main-logs .log-console {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-  margin-bottom: 8px;
-  background: transparent;
-}
-
-.admin-main-logs .log-console-screen {
-  height: auto;
-  min-height: 0;
-  flex: 1;
-  margin-bottom: 0;
-  border-radius: 0;
-  overscroll-behavior: contain;
-}
-
-.admin-shell-logs .admin-sidebar,
-.admin-main-logs .log-console-screen,
-.audit-filter-paper {
-  --admin-scrollbar-thumb: color-mix(in srgb, var(--accent) 36%, transparent);
-  --admin-scrollbar-thumb-hover: color-mix(in srgb, var(--accent) 58%, transparent);
-  scrollbar-color: var(--admin-scrollbar-thumb) transparent;
-  scrollbar-width: thin;
-}
-
-@supports not (scrollbar-color: auto) {
-  .admin-shell-logs .admin-sidebar::-webkit-scrollbar,
-  .admin-main-logs .log-console-screen::-webkit-scrollbar,
-  .audit-filter-paper::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  .admin-shell-logs .admin-sidebar::-webkit-scrollbar-track,
-  .admin-main-logs .log-console-screen::-webkit-scrollbar-track,
-  .audit-filter-paper::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .admin-shell-logs .admin-sidebar::-webkit-scrollbar-thumb,
-  .admin-main-logs .log-console-screen::-webkit-scrollbar-thumb,
-  .audit-filter-paper::-webkit-scrollbar-thumb {
-    border: 1px solid transparent;
-    border-radius: 999px;
-    background: var(--admin-scrollbar-thumb);
-    background-clip: padding-box;
-  }
-
-  .admin-shell-logs .admin-sidebar::-webkit-scrollbar-thumb:hover,
-  .admin-main-logs .log-console-screen::-webkit-scrollbar-thumb:hover,
-  .audit-filter-paper::-webkit-scrollbar-thumb:hover {
-    background: var(--admin-scrollbar-thumb-hover);
-    background-clip: padding-box;
-  }
-}
-
-@supports (height: 100dvh) {
-  .admin-shell.admin-shell-logs {
-    height: calc(100dvh - var(--admin-header-height, var(--header-height)) - 16px);
-  }
-}
-
-@media (max-width: 900px) {
-  .admin-mode .header-inner {
-    grid-template-columns: auto 1fr auto;
-  }
-
-  .admin-mode .header-inner > .brand {
-    grid-column: 2;
-    justify-self: center;
-  }
-
-  .admin-mode .header-actions {
-    grid-column: 3;
-    grid-row: 1;
-  }
-
-  .admin-shell.admin-shell-logs {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.log-console-empty {
-  margin: 0;
-  color: #4b5675;
-  font-size: 12px;
-}
-
-.log-console-line {
-  padding: 2px 0;
-  word-break: break-word;
-}
-
-/* 失败 / 危险动作整条变红，扫一眼就能定位 */
-.log-console-line.danger,
-.log-console-line.danger .log-console-tail,
-.log-console-line.danger .log-console-body-label {
-  color: #ff7b72;
-}
-
-.log-console-time {
-  color: #6e7a99;
-  margin-right: 8px;
-  white-space: nowrap;
-}
-
-.log-console-main {
-  color: inherit;
-}
-
-.log-console-tail {
-  color: #8b96b3;
-}
-
-/* 控制台里的状态徽章：终端观感下用文字色块而不是卡片 */
-.log-console .status {
-  border: 1px solid currentcolor;
-  border-radius: 5px;
-  padding: 0 6px;
-  font-size: 11px;
-  line-height: 18px;
-  color: inherit;
-  opacity: 0.9;
-}
-
-.log-console .status.success {
-  color: #56d364;
-}
-
-.log-console .status.danger {
-  color: #ff7b72;
-}
-
-.log-console .status.meta,
-.log-console .status.hidden {
-  color: #8b96b3;
-}
-
-/* 多行明细（请求/返回全文、审核理由）：保留原始换行，左侧留出缩进 */
-.log-console-body {
-  display: block;
-  margin: 2px 0 6px;
-  padding-left: 14px;
-  border-left: 2px solid rgb(126 231 135 / 22%);
-}
-
-.log-console-body-entry {
-  display: block;
-}
-
-.log-console-body-label {
-  margin-right: 8px;
-  color: #6e7a99;
-  font-size: 11px;
-}
-
-.log-console-body-text {
-  color: #a9d6a5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.log-console-line.danger .log-console-body-text {
-  color: #ffb3ae;
-}
-
-/* 滚上去后出现「回到底部」浮动按钮 */
-.log-console-jump {
-  position: absolute;
-  right: 14px;
-  bottom: 48px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 11px;
-  box-shadow: 0 8px 22px rgb(2 6 18 / 55%);
-}
-
-/* 亮色主题：终端黑底是刻意保留的（日志终端用黑底才读得清），只把边框与圆点外的描边提亮 */
-[data-theme="light"] .log-console {
-  border-color: rgb(37 55 96 / 22%);
-  box-shadow: 0 14px 34px rgb(15 23 42 / 12%);
-}
-
-[data-theme="light"] .log-console-bar {
-  border-bottom-color: rgb(37 55 96 / 16%);
-  background: rgb(246 249 255 / 96%);
-}
-
-/* 后台大表格分页条：按视口高度算出每页行数后，用「上一页 / 页码输入 / 下一页」代替整页滚动 */
 .admin-pagination {
   display: flex;
   display: flex;
@@ -5005,37 +4986,6 @@ body::before {
   border-color: var(--admin-border);
   background: rgb(255 255 255 / 70%);
   color: var(--admin-text);
-}
-
-[data-theme="light"] .admin-mode .audit-log-toolbar-actions .log-refresh-interval {
-  background: rgb(255 255 255 / 70%);
-}
-
-[data-theme="light"] .admin-mode .button:not(.primary):not(.danger):hover {
-  border-color: rgb(91 108 181 / 30%);
-  background: white;
-}
-
-[data-theme="light"] .admin-mode .audit-log-toolbar-actions .audit-refresh-toggle.is-running {
-  border-color: rgb(239 68 68 / 42%);
-  background: color-mix(in srgb, var(--control) 78%, #e5484d);
-  color: #e5484d;
-}
-
-[data-theme="light"] .admin-mode .audit-log-toolbar-actions .audit-refresh-toggle.is-running:hover {
-  border-color: rgb(239 68 68 / 62%);
-  background: color-mix(in srgb, var(--control) 68%, #e5484d);
-}
-
-[data-theme="light"] .admin-mode .audit-log-toolbar-actions .audit-refresh-toggle.is-paused {
-  border-color: rgb(34 197 94 / 42%);
-  background: color-mix(in srgb, var(--control) 78%, #22a447);
-  color: #22a447;
-}
-
-[data-theme="light"] .admin-mode .audit-log-toolbar-actions .audit-refresh-toggle.is-paused:hover {
-  border-color: rgb(34 197 94 / 62%);
-  background: color-mix(in srgb, var(--control) 68%, #22a447);
 }
 
 [data-theme="light"] .admin-welcome {

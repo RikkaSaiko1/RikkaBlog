@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+﻿import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 // 大表格的「可视区分页」：不滚动整页，而是按表格在视口中的实际可用高度算出每页能放多少行，
 // 超出部分用「上一页 / 页码输入 / 下一页」翻页（与筛选下拉 MenuPagination 同一套交互）。

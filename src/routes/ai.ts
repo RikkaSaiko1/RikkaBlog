@@ -194,7 +194,7 @@ app.post("/fill-friend-link", async (c) => {
 
   try {
     // 本地开发环境放行 localhost 抓取（便于测试），生产环境保持 SSRF 防护
-    const allowLocal = (c.env.APP_BASE_URL ?? "").includes("localhost");
+    const allowLocal = (() => { try { return new URL(c.env.APP_BASE_URL ?? "").hostname === "localhost"; } catch { return false; } })();
     // 抓取目标站元信息；失败不阻断，降级为仅凭网址让 AI 整理
     const meta = await fetchLinkMetadata(url, { allowLocal }).catch((error) => {
       console.warn("友链目标站抓取失败，改为仅依据网址整理", error);

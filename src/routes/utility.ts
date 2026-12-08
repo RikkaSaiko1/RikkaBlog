@@ -1,42 +1,52 @@
 ﻿import { OpenAPIHono } from "@hono/zod-openapi";
+import type { Context } from "hono";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { eq } from "drizzle-orm";
 import * as schema from "../db/schema";
 import { siteSettings } from "../db/schema";
 import type { Bindings } from "../types";
 import { getSiteConfig } from "./siteConfig";
-import { recordAudit } from "../services/audit";
 
 type Variables = {
   db: DrizzleD1Database<typeof schema>;
 };
 
-// 外部服务（天气 / 网易云歌单）失败时写一条后台日志，便于排查「为什么取不到数据」。
-// 成功不记：这些是公开只读、高频调用的接口，只记失败可避免日志表被正常流量淹没。
-//
-// 但「失败」通常是持续状态而不是一次性事件：内存缓存每 10 分钟过期一次，
-// 每次真实取数又会走同一条失败分支。线上实测 5 小时里同一条「区域版权限制」
-// 写了 20 条，而后台日志控制台只加载最近 200 条——重复噪声会把真正的后台操作挤出屏幕。
-// 因此同一签名 6 小时内只落一条，被压掉的次数累计到下一次真正写入的那条里，
-// 既不丢「一直在失败」这个信息，也不刷爆表。
+// 外部服务失败写入 Worker 控制台；相同问题做窗口去重，避免持续故障刷屏。
 const UTILITY_LOG_WINDOW_MS = 6 * 60 * 60 * 1000;
 const UTILITY_LOG_WINDOW_LIMIT = 200;
 const utilityLogWindow = new Map<string, { until: number; suppressed: number }>();
 
+/**
+ * 调度一个不阻塞响应的后台任务。
+ * 有 ExecutionContext（workerd 的 fetch handler）时用 waitUntil 续命，
+ * 任务能跑完；没有时（单元测试、非 fetch 流程）退化为即启的 Promise，
+ * 并且绝不因为拿不到 ExecutionContext 而抛错——否则会把一次
+ * 本来能成功的响应拖成 500/502。
+ */
+function scheduleBackground(c: Context, task: () => Promise<unknown>) {
+  try {
+    const executionCtx = c.executionCtx;
+    if (executionCtx && typeof executionCtx.waitUntil === "function") {
+      executionCtx.waitUntil(task());
+      return;
+    }
+  } catch {
+    // 读 c.executionCtx 本身就可能抛（Hono 在没有 ExecutionContext 时会 throw）
+  }
+  void task();
+}
+
 function logUtilityFailure(
-  db: DrizzleD1Database<typeof schema>,
-  c: Parameters<typeof recordAudit>[1],
   feature: string,
   detail: string,
-  options: { targetType?: string; signature?: string; appendSuppressedSuffix?: boolean } = {},
+  options: { signature?: string; appendSuppressedSuffix?: boolean } = {},
 ) {
   const signature = options.signature ?? `${feature}:${detail}`;
   const now = Date.now();
   const entry = utilityLogWindow.get(signature);
   if (entry && entry.until > now) {
     entry.suppressed += 1;
-    // 同一进程内的合并计数，不写库、不阻塞主流程
-    return Promise.resolve();
+    return;
   }
   if (utilityLogWindow.size >= UTILITY_LOG_WINDOW_LIMIT) {
     // 只清理已过期的窗口项；清完仍满就淘汰最旧一个，避免这张内存表无限增长
@@ -50,21 +60,14 @@ function logUtilityFailure(
     ? `${detail}（同一问题 6 小时内另有 ${entry.suppressed} 次，已合并）`
     : detail;
 
-  return recordAudit(db, c, {
-    module: "utility",
-    action: "error",
-    actorName: "系统",
-    targetName: feature,
-    targetType: options.targetType ?? "utility",
-    detail: merged,
-  });
+  console.warn(`[${feature}] ${merged}`);
 }
 
 // Cloudflare 节点信息。判断「网易云按区域限制」最关键的一条线索就是出口落在哪个机房，
 // 日志里只有「无可用直链」而不知道节点，等于让人凭空的猜。
 // 导出：后台歌单诊断（/admin/music/playlist-diagnose）也要带节点信息，否则只知道被限制、
 // 不知道是哪个机房在限制，报障时说不清。
-export function cfNode(c: Parameters<typeof recordAudit>[1]): string {
+export function cfNode(c: Context): string {
   const cf = (c.req.raw as { cf?: { colo?: string; country?: string } }).cf;
   if (!cf) return "";
   const parts = [cf.colo, cf.country].filter(Boolean);
@@ -72,7 +75,7 @@ export function cfNode(c: Parameters<typeof recordAudit>[1]): string {
 }
 
 /** 只取节点名（不带方括号包装），给需要单独展示机房的诊断类接口用 */
-export function cfNodeName(c: Parameters<typeof recordAudit>[1]): string | null {
+export function cfNodeName(c: Context): string | null {
   const cf = (c.req.raw as { cf?: { colo?: string; country?: string } }).cf;
   const parts = [cf?.colo, cf?.country].filter(Boolean);
   return parts.length > 0 ? parts.join("/") : null;
@@ -83,31 +86,47 @@ const app = new OpenAPIHono<{ Bindings: Bindings; Variables: Variables }>();
 // 天气查询内存缓存：公开接口直通和风天气会消耗配额，同一城市 5 分钟内复用结果。
 // 定位解析（location → 城市）与天气数据（城市 id → 天气）分开缓存：
 // 跟随访客位置时每个访客的经纬度都不同，按城市 id 复用才不会被冲爆。
+//
+// 两层的寿命必须分开算：城市 id 对同一个坐标几乎永久不变，按天缓存能把
+// 「每个访客一次 geoapi 反查」压成「每个坐标一天一次」；天气数据本身 5 分钟
+// 就该过期，否则卡片上挂的是半小时前的天气。以前两层共用一个 5 分钟 TTL，
+// 结果是每个新访客都要打一次 geoapi，天气再命中一次 devapi。
 const WEATHER_CACHE_TTL_MS = 5 * 60 * 1000;
-const WEATHER_CACHE_LIMIT = 50;
+// 过期后的宽限期：这段时间内直接返回旧数据，同时在后台刷新。没有它的话，
+// 保鲜期整点上会有大量并发请求一起穿透到和风（惊群），而天气晚几分钟不会更准。
+const WEATHER_STALE_MS = 60 * 60 * 1000;
+// 后台刷新也失败时的退避窗口：上游持续报错时不要让每个请求都再去撞一次
+const WEATHER_RETRY_MS = 30 * 1000;
+const WEATHER_CACHE_LIMIT = 200;
+const CITY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const CITY_CACHE_LIMIT = 500;
 const WEATHER_FETCH_TIMEOUT_MS = 10_000;
 const weatherCache = new Map<string, { data: Record<string, unknown>; expiresAt: number }>();
 const cityCache = new Map<string, { id: string; name: string; expiresAt: number }>();
 
-// 测试用：清空进程内天气/城市缓存，避免用例间互相污染（见 weather.test.ts）
+// 缓存只能挡住「重复的坐标」，挡不住「换着坐标刷」的脚本，所以再加一层 IP 限流。
+// 一分钟 30 次对真人远远够用（卡片本身 5 分钟才重取一次），但足以让脚本把配额打光。
+const WEATHER_RATE_WINDOW_MS = 60 * 1000;
+const WEATHER_RATE_MAX_PER_WINDOW = 30;
+const weatherHits = new Map<string, { count: number; resetAt: number }>();
+
+// 测试用：清空进程内天气/城市缓存与限流计数，避免用例间互相污染（见 weather.test.ts）
 export function __resetWeatherCaches() {
   weatherCache.clear();
   cityCache.clear();
+  weatherHits.clear();
 }
-// 测试用：歌单缓存同样是模块级单例，网易云相关用例需要独立干净的状态，
-// 否则前一个用例写入的 id 会让后面的用例直接命中缓存、测不到真实分支
-export function __resetNeteaseCaches() {
-  neteaseCache.clear();
-}
-// 测试用：日志合并窗口也是模块级单例，不清会让「同一问题只写一条」的断言互相污染
+// 测试用：清理控制台日志的合并窗口，避免用例间相互影响
 export function __resetUtilityLogWindow() {
   utilityLogWindow.clear();
 }
 
-function cacheSet<T>(cache: Map<string, T>, key: string, value: T) {
+function cacheSet<T>(cache: Map<string, T>, key: string, value: T, limit: number) {
   cache.set(key, value);
-  // 只保留最近 50 条，避免长期驻留内存
-  if (cache.size > WEATHER_CACHE_LIMIT) {
+  // 只保留最近 limit 条，避免长期驻留内存。
+  // 两层的 limit 必须分别传：以前 weatherCache 和 cityCache 共用 50，
+  // 天气数据一满就会把「坐标 → 城市」的映射挤掉，于是每个访客又要打一次 geoapi。
+  if (cache.size > limit) {
     const oldest = cache.keys().next().value;
     if (oldest !== undefined) cache.delete(oldest);
   }
@@ -123,36 +142,62 @@ async function fetchWithTimeout(url: string): Promise<Response> {
   }
 }
 
+// /weather 的 IP 限流：模式与歌单诊断一致（固定窗口 + 过期清理 + 硬淘汰）。
+// 为什么还需要它：缓存只能挡住「同一个坐标反复请求」，挡不住换着坐标刷的脚本，
+// 而那正是会把和风配额打光的场景——每个新坐标都会打一次 geoapi。
+function weatherAllowed(ip: string): boolean {
+  const now = Date.now();
+  const entry = weatherHits.get(ip);
+  if (!entry || entry.resetAt <= now) {
+    weatherHits.set(ip, { count: 1, resetAt: now + WEATHER_RATE_WINDOW_MS });
+    if (weatherHits.size > 1000) {
+      for (const [key, value] of weatherHits) if (value.resetAt <= now) weatherHits.delete(key);
+      if (weatherHits.size > 1000) weatherHits.delete(weatherHits.keys().next().value as string);
+    }
+    return true;
+  }
+  if (entry.count >= WEATHER_RATE_MAX_PER_WINDOW) return false;
+  entry.count += 1;
+  return true;
+}
+
 app.get("/weather", async (c) => {
+  // 限流要放在所有上游调用之前：被限的请求不应该再消耗和风配额
+  const ip = c.req.header("CF-Connecting-IP") ?? c.req.header("X-Forwarded-For")?.split(",")[0]?.trim() ?? "unknown";
+  if (!weatherAllowed(ip)) {
+    return c.json({ code: 429, message: "天气请求过于频繁，请稍后再试" }, 429);
+  }
+
   // 密钥优先取后台配置（D1），没有则回退到服务端环境变量
   const config = await getSiteConfig(c.get("db"));
   const db = c.get("db");
 
-  // 定位优先级：显式 query > 后台填写的城市 > 访客 IP 经纬度（后台开启跟随时才用）
-  // 后台填了城市就一律以它为准：站长明确指定过位置，不该被访客 IP 盖掉。
+  // 定位优先级：显式 query > 访客 IP（跟随访客时）> 后台固定城市。
   let location = c.req.query("location") || c.req.query("city");
   // 这份天气最终是按什么定位算出来的，回传给前端好让它如实标注来源
   let source: "ip" | "fixed" = location ? "fixed" : "ip";
   if (!location && config.weatherConfig.followVisitor) {
-    const adminCity = config.weatherConfig.location.trim();
-    if (adminCity) {
-      location = adminCity;
-      // 后台明确配置了城市，定位来源就该是 fixed，而不是沿用初始的 ip
-      source = "fixed";
+    // Cloudflare 已按访客 IP 附上地理信息；只取城市级位置，不把访客 IP 发送给天气服务。
+    const cf = c.req.raw.cf;
+    const parseCoordinate = (value: unknown) => {
+      if (typeof value === "number") return value;
+      return typeof value === "string" && value.trim() ? Number(value) : Number.NaN;
+    };
+    const lat = parseCoordinate(cf?.latitude);
+    const lon = parseCoordinate(cf?.longitude);
+    if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+      // 截断到 2 位小数，降低精度并让同城访客归并到同一个缓存键
+      location = `${lon.toFixed(2)},${lat.toFixed(2)}`;
     } else {
-      // 后台没填城市才回退到 Cloudflare 已按访客 IP 解析好的经纬度，无需再调第三方 IP 定位服务
-      const cf = c.req.raw.cf;
-      const lat = Number(cf?.latitude);
-      const lon = Number(cf?.longitude);
-      // 截断到 2 位小数：和风要求如此，也能让同城访客归并到同一个缓存键
-      const coords =
-        Number.isFinite(lat) && Number.isFinite(lon) && lat && lon ? `${lon.toFixed(2)},${lat.toFixed(2)}` : "";
-      // 拿到了 cf 经纬度才是真按访客 IP 定位；拿不到就仍然没有位置可用
-      if (coords) {
-        location = coords;
-        source = "ip";
-      }
+      // 部分请求只有城市字段，没有坐标
+      location = typeof cf?.city === "string" ? cf.city.trim() : "";
     }
+    if (!location) {
+      return c.json({ code: 503, message: "当前环境无法识别访客 IP 所在城市，请稍后再试或使用固定城市" }, 503);
+    }
+  } else if (!location) {
+    location = config.weatherConfig.location.trim();
+    source = "fixed";
   }
   if (!location) return c.json({ code: 400, message: "location 不能为空" }, 400);
 
@@ -162,52 +207,97 @@ app.get("/weather", async (c) => {
   try {
     // 先解析城市（结果按解析出的 id 复用，定位与天气各缓存一层）
     let city = cityCache.get(location);
-    if (!city || city.expiresAt <= Date.now()) {
+    if (city && city.expiresAt <= Date.now()) city = undefined;
+    if (!city) {
       const lookup = await fetchWithTimeout(
         `https://geoapi.qweather.com/v2/city/lookup?location=${encodeURIComponent(location)}&key=${key}`,
       );
       if (!lookup.ok) {
-        await logUtilityFailure(db, c, "天气查询", `城市查询失败：HTTP ${lookup.status}（location=${location}）`);
+        logUtilityFailure("天气查询", `城市查询失败：HTTP ${lookup.status}（location=${location}）`);
         return c.json({ code: lookup.status, message: "城市查询失败" }, 502);
       }
       const lookupData = (await lookup.json()) as { location?: Array<{ id: string; name: string }> };
       const found = lookupData.location?.[0];
       if (!found) {
-        await logUtilityFailure(db, c, "天气查询", `城市不存在（location=${location}）`);
+        logUtilityFailure("天气查询", `城市不存在（location=${location}）`);
         return c.json({ code: 404, message: "城市不存在" }, 404);
       }
-      city = { id: found.id, name: found.name, expiresAt: Date.now() + WEATHER_CACHE_TTL_MS };
-      cacheSet(cityCache, location, city);
+      city = { id: found.id, name: found.name, expiresAt: Date.now() + CITY_CACHE_TTL_MS };
+      // 城市映射按天缓存：同一坐标（含同一访客的重复访问）一天只反查一次
+      cacheSet(cityCache, location, city, CITY_CACHE_LIMIT);
     }
 
     // 缓存键用城市 id，而不是原始 location：跟随访客位置时经纬度千差万别，
     // 只有按城市复用，5 分钟内的天气结果才真正命中。
     const cached = weatherCache.get(city.id);
-    if (cached && cached.expiresAt > Date.now()) {
-      return c.json(cached.data);
+    const now = Date.now();
+    if (cached && cached.expiresAt > now) {
+      return c.json({ ...cached.data, source });
     }
 
+    // 过期但在宽限期内：先把旧数据给出去，同时后台刷新。既不让访客看到报错，
+    // 也不让整个冷却期内的请求一起打到和风。
+    if (cached && now - cached.expiresAt < WEATHER_STALE_MS) {
+      const refreshing = (cached as { refreshing?: number }).refreshing;
+      if (!refreshing || now - refreshing > WEATHER_RETRY_MS) {
+        (cached as { refreshing?: number }).refreshing = now;
+        // 生产环境由 workerd 保证 waitUntil 的续命；没有 ExecutionContext 时
+        // （例如单元测试、或被非 fetch 流程直接调用）就退化为不等待的后台任务，
+        // 绝不能因为它抛错把一次本来能成功的请求拖成 502。
+        scheduleBackground(c, () => refreshWeather(city, key));
+      }
+      return c.json({ ...cached.data, source });
+    }
+
+    // 没有可用缓存（或已超过宽限期）：同步取一次，失败则如实报错
     const weather = await fetchWithTimeout(`https://devapi.qweather.com/v7/weather/now?location=${city.id}&key=${key}`);
     if (!weather.ok) {
-      await logUtilityFailure(db, c, "天气查询", `天气数据查询失败：HTTP ${weather.status}（${city.name}）`);
+      logUtilityFailure("天气查询", `天气数据查询失败：HTTP ${weather.status}（${city.name}）`);
       return c.json({ code: weather.status, message: "天气查询失败" }, 502);
     }
     // 带上和风反查到的真实城市名，前台据此显示，避免只能显示配置里写死的城市
     const weatherData = { ...((await weather.json()) as Record<string, unknown>), locationName: city.name, source };
-    cacheSet(weatherCache, city.id, { data: weatherData, expiresAt: Date.now() + WEATHER_CACHE_TTL_MS });
+    cacheSet(weatherCache, city.id, { data: weatherData, expiresAt: Date.now() + WEATHER_CACHE_TTL_MS }, WEATHER_CACHE_LIMIT);
     return c.json(weatherData);
   } catch (error) {
-    await logUtilityFailure(db, c, "天气查询", `天气请求异常：${error instanceof Error ? error.message : String(error)}`);
+    logUtilityFailure("天气查询", `天气请求异常：${error instanceof Error ? error.message : String(error)}`);
     return c.json({ code: 502, message: "天气请求失败" }, 502);
   }
 });
 
+/**
+ * 后台刷新天气：把最新结果写进缓存，失败只写 Worker 控制台、不打扰已经拿到旧数据的访客。
+ * 它刻意不返回任何东西给访客——职责就是把缓存补新。
+ */
+async function refreshWeather(
+  city: { id: string; name: string },
+  key: string,
+) {
+  try {
+    const weather = await fetchWithTimeout(`https://devapi.qweather.com/v7/weather/now?location=${city.id}&key=${key}`);
+    if (!weather.ok) {
+      logUtilityFailure("天气查询", `后台刷新天气失败：HTTP ${weather.status}（${city.name}）`);
+      return;
+    }
+    const fresh = { ...((await weather.json()) as Record<string, unknown>), locationName: city.name };
+    const entry = weatherCache.get(city.id);
+    // 只把数据换成新的并延后过期时间，访客这一次拿到的旧数据已经不受影响
+    if (entry) {
+      entry.data = fresh;
+      entry.expiresAt = Date.now() + WEATHER_CACHE_TTL_MS;
+    } else {
+      cacheSet(weatherCache, city.id, { data: fresh, expiresAt: Date.now() + WEATHER_CACHE_TTL_MS }, WEATHER_CACHE_LIMIT);
+    }
+  } catch (error) {
+    logUtilityFailure("天气查询", `后台刷新天气异常：${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 // ===== 网易云音乐歌单：歌单 id → 曲目列表 + 可直接播放的音频直链 =====
 // 前台播放器只认「id」，所以这里统一把 id 换成直链，避免前端依赖第三方域名的签名参数。
 const NETEASE_PLAYLIST_LIMIT = 200;
-// 导出：诊断逻辑要与真实取数保持同一上限，否则诊断说 200 首、接口只取 100 首
-const neteaseCache = new Map<string, { data: Record<string, unknown>; expiresAt: number }>();
 const NETEASE_CACHE_TTL_MS = 10 * 60 * 1000;
+const NETEASE_REFRESH_COOLDOWN_MS = 60 * 1000;
 
 type NeteaseTrack = {
   id: number;
@@ -266,70 +356,99 @@ async function fetchNeteasePlaylistDetail(id: string): Promise<Record<string, un
   return last;
 }
 
-// ===== 歌单持久化兜底缓存 =====
-// 内存缓存扛不住 Worker 被冷启动/重调度，网易云一旦被风控（CF 出口 IP 常见 code=-462）
-// 前台音乐就直接没了。把上次成功的歌单落一份到 D1 的 site_settings，
-// 下次再被风控就先吐兜底数据，至少播放器还有歌可放。
+// ===== 歌单共享缓存 =====
+// D1 是跨 Worker、跨访客的共享缓存；直链失效时播放器请求强制刷新，刷新结果会立即写回 D1。
 const NETEASE_CACHE_KEY = "neteasePlaylistCache";
-// 兜底 TTL 放宽到 7 天：它是"上次成功"的旧数据，只在实时接口全挂时用。
-// 但直链有有效期，存太久会全是过期 403 链接，所以仍会过期，过期后照常返回失败。
+// 直链可能失效，因此正常缓存短一些；上游不可用时旧数据只作为 7 天内的兜底。
 const NETEASE_FALLBACK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 type NeteaseFallbackEntry = {
   data: Record<string, unknown>;
   expiresAt: number;
+  freshUntil?: number;
+  lastForcedRefreshAt?: number;
 };
 
 async function loadNeteaseFallback(db: DrizzleD1Database<typeof schema>, id: string): Promise<NeteaseFallbackEntry | null> {
+  const rows = await db.select().from(siteSettings).where(eq(siteSettings.key, NETEASE_CACHE_KEY)).get();
+  if (!rows) return null;
   try {
-    const rows = await db.select().from(siteSettings).where(eq(siteSettings.key, NETEASE_CACHE_KEY)).get();
-    if (!rows) return null;
     const parsed = JSON.parse(rows.value) as Record<string, NeteaseFallbackEntry>;
     const entry = parsed[id];
-    if (!entry || entry.expiresAt <= Date.now()) return null;
+    if (!entry || entry.expiresAt <= Date.now() || !entry.data) return null;
     return entry;
   } catch {
-    // site_settings 表缺失或数据损坏都只影响兜底能力，不能反过来让主流程失败
+    // 损坏的缓存只影响复用能力，后续仍可重新从网易云获取并覆盖。
     return null;
   }
 }
 
-async function saveNeteaseFallback(db: DrizzleD1Database<typeof schema>, id: string, data: Record<string, unknown>) {
-  try {
-    const rows = await db.select().from(siteSettings).where(eq(siteSettings.key, NETEASE_CACHE_KEY)).get();
-    let parsed: Record<string, NeteaseFallbackEntry> = {};
-    if (rows) {
-      try {
-        parsed = JSON.parse(rows.value) as Record<string, NeteaseFallbackEntry>;
-      } catch {
-        parsed = {};
-      }
+async function saveNeteaseFallback(
+  db: DrizzleD1Database<typeof schema>,
+  id: string,
+  data: Record<string, unknown>,
+  forceRefresh: boolean,
+) {
+  const rows = await db.select().from(siteSettings).where(eq(siteSettings.key, NETEASE_CACHE_KEY)).get();
+  let parsed: Record<string, NeteaseFallbackEntry> = {};
+  if (rows) {
+    try {
+      parsed = JSON.parse(rows.value) as Record<string, NeteaseFallbackEntry>;
+    } catch {
+      parsed = {};
     }
-    // 只保留最近 8 个歌单，避免这张 KV 表无限增长
-    const now = Date.now();
-    for (const key of Object.keys(parsed)) {
-      if (parsed[key] && parsed[key].expiresAt <= now) delete parsed[key];
-    }
-    parsed[id] = { data, expiresAt: now + NETEASE_FALLBACK_TTL_MS };
-    const keys = Object.keys(parsed).sort((a, b) => (parsed[b]?.expiresAt ?? 0) - (parsed[a]?.expiresAt ?? 0));
-    for (const key of keys.slice(8)) delete parsed[key];
-
-    await db
-      .insert(siteSettings)
-      .values({ key: NETEASE_CACHE_KEY, value: JSON.stringify(parsed) })
-      .onConflictDoUpdate({ target: siteSettings.key, set: { value: JSON.stringify(parsed) } });
-  } catch {
-    // 兜底缓存写不进去不影响正常响应，静默即可
   }
+  // 只保留最近 8 个歌单，避免这张 KV 表无限增长
+  const now = Date.now();
+  for (const key of Object.keys(parsed)) {
+    if (parsed[key] && parsed[key].expiresAt <= now) delete parsed[key];
+  }
+  const hasPlayableTracks = Array.isArray(data.tracks) && data.tracks.length > 0;
+  parsed[id] = {
+    data,
+    expiresAt: now + (hasPlayableTracks ? NETEASE_FALLBACK_TTL_MS : NETEASE_CACHE_TTL_MS),
+    freshUntil: now + NETEASE_CACHE_TTL_MS,
+    lastForcedRefreshAt: forceRefresh ? now : parsed[id]?.lastForcedRefreshAt,
+  };
+  const keys = Object.keys(parsed).sort((a, b) => (parsed[b]?.expiresAt ?? 0) - (parsed[a]?.expiresAt ?? 0));
+  for (const key of keys.slice(8)) delete parsed[key];
+
+  await db
+    .insert(siteSettings)
+    .values({ key: NETEASE_CACHE_KEY, value: JSON.stringify(parsed) })
+    .onConflictDoUpdate({ target: siteSettings.key, set: { value: JSON.stringify(parsed) } });
+}
+
+async function markNeteaseRefreshAttempt(db: DrizzleD1Database<typeof schema>, id: string) {
+  const rows = await db.select().from(siteSettings).where(eq(siteSettings.key, NETEASE_CACHE_KEY)).get();
+  if (!rows) return;
+  let parsed: Record<string, NeteaseFallbackEntry>;
+  try {
+    parsed = JSON.parse(rows.value) as Record<string, NeteaseFallbackEntry>;
+  } catch {
+    return;
+  }
+  const entry = parsed[id];
+  if (!entry) return;
+  parsed[id] = { ...entry, lastForcedRefreshAt: Date.now() };
+  await db
+    .insert(siteSettings)
+    .values({ key: NETEASE_CACHE_KEY, value: JSON.stringify(parsed) })
+    .onConflictDoUpdate({ target: siteSettings.key, set: { value: JSON.stringify(parsed) } });
 }
 
 app.get("/music/playlist", async (c) => {
   const id = (c.req.query("id") || "").trim();
   if (!/^\d{1,12}$/.test(id)) return c.json({ code: 400, message: "歌单 id 无效" }, 400);
 
+  const forceRefresh = c.req.query("refresh") === "1";
   const db = c.get("db");
-  const cached = neteaseCache.get(id);
-  if (cached && cached.expiresAt > Date.now()) {
+  const cached = await loadNeteaseFallback(db, id);
+  const now = Date.now();
+  if (!forceRefresh && cached && (cached.freshUntil ?? 0) > now) {
+    return c.json(cached.data);
+  }
+  if (forceRefresh && cached && (cached.lastForcedRefreshAt ?? 0) + NETEASE_REFRESH_COOLDOWN_MS > now) {
     return c.json(cached.data);
   }
 
@@ -348,12 +467,11 @@ app.get("/music/playlist", async (c) => {
           : `返回 code=${rawCode}`
         : "曲目为空";
     const node = cfNode(c);
-    await logUtilityFailure(db, c, "网易云歌单", `歌单 ${id} 获取失败：${reason}${node}`, { appendSuppressedSuffix: false });
-    // 实时接口全挂了：有兜底缓存就先吐旧数据，让播放器至少还有歌可放
-    const fallback = await loadNeteaseFallback(db, id);
-    if (fallback) {
-      neteaseCache.set(id, { data: fallback.data, expiresAt: Date.now() + NETEASE_CACHE_TTL_MS });
-      return c.json({ ...fallback.data, degraded: true, degradedReason: reason });
+    logUtilityFailure("网易云歌单", `歌单 ${id} 获取失败：${reason}${node}`, { appendSuppressedSuffix: false });
+    // 实时接口全挂了：有未过期的共享缓存就先吐旧数据，让播放器至少还有歌可放
+    if (cached) {
+      if (forceRefresh) await markNeteaseRefreshAttempt(db, id);
+      return c.json({ ...cached.data, degraded: true, degradedReason: reason });
     }
     return c.json({ code: 404, message: "歌单不存在、不可访问或曲目为空" }, 404);
   }
@@ -456,35 +574,17 @@ app.get("/music/playlist", async (c) => {
         : `歌单共 ${trackIds.length} 首，均未取得可用播放直链（可能为 VIP 或版权受限曲目）`,
       denied: Object.fromEntries(deniedByCode),
     };
-    // 记一条失败日志：这是用户最常遇到的「歌单获取不了」，比逐个 VIP 曲目更值得留痕。
-    // 带节点信息：区域版权是按出口 IP/机房判定的，不知道节点就无法判断是谁在限制。
-    // signature 只取歌单 id，让 6 小时窗口按歌单去重，而不是按百分比文案去重——
-    // 否则 7/76 和 8/76 会被当成两个问题各写一条，去重就失效了。
-    await logUtilityFailure(
-      db,
-      c,
+    // Cloudflare 出口区域信息便于通过 Worker 控制台排查版权限制。
+    logUtilityFailure(
       "网易云歌单",
       `歌单 ${id}（${playlist?.name || "未命名"}）共 ${trackIds.length} 首，可用 ${tracks.length} 首，拒绝码分布 ${JSON.stringify(
         payload.unavailable.denied,
       )}${blockedByRegion ? "（区域版权限制）" : ""}${cfNode(c)}`,
-      { signature: `netease-playlist:${id}`, appendSuppressedSuffix: true },
+      { signature: `netease-playlist:${id}` },
     );
   }
 
-  neteaseCache.set(id, { data: payload, expiresAt: Date.now() + NETEASE_CACHE_TTL_MS });
-  if (neteaseCache.size > 20) {
-    const oldest = neteaseCache.keys().next().value;
-    if (oldest !== undefined) neteaseCache.delete(oldest);
-  }
-  // 只缓存"确实有歌可放"的结果，否则兜底会吐一份空歌单
-  if (tracks.length > 0) {
-    // 不阻塞响应：写入失败只损失兜底能力
-    try {
-      c.executionCtx.waitUntil(saveNeteaseFallback(db, id, payload));
-    } catch {
-      await saveNeteaseFallback(db, id, payload).catch(() => {});
-    }
-  }
+  await saveNeteaseFallback(db, id, payload, forceRefresh);
   return c.json(payload);
 });
 

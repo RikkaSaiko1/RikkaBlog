@@ -8,7 +8,7 @@ import {
   UserInfoSchema,
   RegenerateApiKeyResponseSchema,
 } from "../../common/validators/auth.schema";
-import { generateUserApiKey } from "../utils/encryption";
+import { generateUserApiKey, hashSessionToken } from "../utils/encryption";
 import { createId } from "@paralleldrive/cuid2";
 import type { Bindings } from "../types";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -386,11 +386,12 @@ auth
 
       // 4. 创建会话
       const sessionToken = createId();
+      const hashedSessionToken = await hashSessionToken(sessionToken);
       const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30天过期
 
       await db.insert(userSessions).values({
         userId: user.id,
-        sessionToken,
+        sessionToken: hashedSessionToken,
         expiresAt,
       });
 
@@ -456,7 +457,8 @@ protectedRoutes
 
     if (sessionToken) {
       const db = c.get("db");
-      await db.delete(userSessions).where(eq(userSessions.sessionToken, sessionToken));
+      const hashedSessionToken = await hashSessionToken(sessionToken);
+      await db.delete(userSessions).where(eq(userSessions.sessionToken, hashedSessionToken));
     }
 
     return c.json({

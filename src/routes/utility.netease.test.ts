@@ -1,7 +1,6 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { siteSettings } from "../db/schema";
-import utility, { __resetNeteaseCaches, __resetWeatherCaches } from "./utility";
+import utility, { __resetWeatherCaches } from "./utility";
 
 // ===== 网易云歌单兜底缓存测试 =====
 // 重点覆盖 Cloudflare 出口 IP 被风控（code=-462）时，是否还能吐出上次成功的歌单。
@@ -22,8 +21,7 @@ function createFallbackDb(store: FallbackStore) {
 
   return {
     select: selectFn,
-    // recordAudit 也会走 db.insert()，不能让它把兜底缓存覆盖掉，
-    // 所以只接受真正写 neteasePlaylistCache 的那次调用
+    // 仅歌单共享缓存会带 tracks 字段，避免其他模拟写入改动缓存内容。
     insert: vi.fn(() => ({
       values: (values: unknown) => {
         const value = (values as { value?: string }).value;
@@ -51,8 +49,6 @@ function createApp(db: ReturnType<typeof createFallbackDb>) {
 afterEach(() => {
   vi.unstubAllGlobals();
   __resetWeatherCaches();
-  // 歌单缓存也是模块级单例，不清会让用例 A 写入的歌单 ID 污染用例 B
-  __resetNeteaseCaches();
 });
 
 // 让网易云所有端点都返回风控码，模拟 CF Workers 被拦
@@ -145,5 +141,72 @@ describe("网易云歌单兜底缓存", () => {
     // 没有兜底标记，说明走的是实时数据
     expect(body.degraded).toBeUndefined();
     expect(body.name).toBe("正常歌单");
+  });
+
+  it("不同访客共享 D1 歌单缓存与强制刷新结果", async () => {
+    const store = new Map<string, string>();
+    let detailRequests = 0;
+    let urlRequests = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.includes("/playlist/detail")) {
+          detailRequests += 1;
+          return new Response(
+            JSON.stringify({
+              code: 200,
+              playlist: { id: 974805945, name: `歌单 ${detailRequests}`, trackIds: [{ id: 100 }] },
+            }),
+            { headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/api/v3/song/detail")) {
+          return new Response(
+            JSON.stringify({
+              songs: [{ id: 100, name: "测试歌曲", ar: [{ name: "测试歌手" }], al: { name: "测试专辑" }, dt: 180_000 }],
+            }),
+            { headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/api/song/enhance/player/url/v1")) {
+          urlRequests += 1;
+          return new Response(
+            JSON.stringify({ data: [{ id: 100, url: `https://example.com/${urlRequests}.mp3` }] }),
+            { headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ code: 404 }), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+
+    const app = createApp(createFallbackDb(store));
+    const first = await app.request("/music/playlist?id=974805945");
+    const firstBody = (await first.json()) as { name: string; tracks: Array<{ url: string }> };
+    expect(firstBody.name).toBe("歌单 1");
+
+    const refreshed = await app.request("/music/playlist?id=974805945&refresh=1", {
+      headers: { "CF-Connecting-IP": "192.0.2.10" },
+    });
+    const refreshedBody = (await refreshed.json()) as { name: string; tracks: Array<{ url: string }> };
+    expect(refreshedBody.name).toBe("歌单 2");
+    expect(refreshedBody.tracks[0].url).not.toBe(firstBody.tracks[0].url);
+
+    const otherVisitorRefresh = await app.request("/music/playlist?id=974805945&refresh=1", {
+      headers: { "CF-Connecting-IP": "192.0.2.20" },
+    });
+    const otherVisitorBody = (await otherVisitorRefresh.json()) as { name: string };
+    expect(otherVisitorRefresh.status).toBe(200);
+    expect(otherVisitorBody.name).toBe("歌单 2");
+    expect(detailRequests).toBe(2);
+
+    const anotherWorker = createApp(createFallbackDb(store));
+    const shared = await anotherWorker.request("/music/playlist?id=974805945");
+    const sharedBody = (await shared.json()) as { name: string };
+    expect(sharedBody.name).toBe("歌单 2");
+    expect(detailRequests).toBe(2);
   });
 });

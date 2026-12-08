@@ -12,9 +12,16 @@ function monthKey(post: PostItem) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function dayLabel(post: PostItem) {
+function postDateTimeLabel(post: PostItem) {
   const date = postDate(post);
-  return `${String(date.getMonth() + 1).padStart(2, "0")}.${String(date.getDate()).padStart(2, "0")}`;
+  return date.toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
 }
 
 export function BlogListPage() {
@@ -109,7 +116,9 @@ export function BlogListPage() {
                   <RouterLink className="archive-card" to={`/blog/${post.slug}`} key={post.id}>
                     <header>
                       <h3>{post.title}</h3>
-                      <span className="note-date">{dayLabel(post)}</span>
+                      <time className="note-date" dateTime={post.publishedAt || post.createdAt}>
+                        {postDateTimeLabel(post)}
+                      </time>
                     </header>
                     <p>{post.summary || "继续阅读这篇文章。"}</p>
                     <div className="tag-list">

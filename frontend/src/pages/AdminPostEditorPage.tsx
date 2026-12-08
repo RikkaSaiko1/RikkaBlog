@@ -582,6 +582,14 @@ export function AdminPostEditorPage() {
                   <PublishStatusField value={form.status} onChange={(status) => setForm({ ...form, status })} />
                   <Autocomplete
                     freeSolo
+                    componentsProps={{
+                      paper: {
+                        sx: {
+                          backgroundColor: (theme) => (theme.palette.mode === "dark" ? "#0b1326" : "#fff"),
+                          backgroundImage: "none",
+                        },
+                      },
+                    }}
                     options={taxonomyQuery.data?.categories ?? []}
                     value={form.category}
                     onInputChange={(_, value) => setForm((current) => ({ ...current, category: value }))}
@@ -590,6 +598,14 @@ export function AdminPostEditorPage() {
                   <Autocomplete
                     multiple
                     freeSolo
+                    componentsProps={{
+                      paper: {
+                        sx: {
+                          backgroundColor: (theme) => (theme.palette.mode === "dark" ? "#0b1326" : "#fff"),
+                          backgroundImage: "none",
+                        },
+                      },
+                    }}
                     options={taxonomyQuery.data?.tags ?? []}
                     value={tags}
                     onChange={(_, value) => setForm((current) => ({ ...current, tagsText: joinLines(value) }))}

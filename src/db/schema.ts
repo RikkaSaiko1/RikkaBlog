@@ -249,3 +249,41 @@ export const siteSettings = sqliteTable("site_settings", {
     .notNull()
     .default(sql`(strftime('%s', 'now'))`),
 });
+
+export const aiLogs = sqliteTable(
+  "ai_logs",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => createId()),
+    actorUserId: text("actor_user_id"),
+    actorName: text("actor_name").notNull(),
+    // 触发来源：chat=编辑器问答 / polish-moment / complete-post / project / page / friend / comment-moderate / report-review
+    feature: text("feature").notNull(),
+    model: text("model"),
+    requestText: text("request_text"),
+    responseText: text("response_text"),
+    ok: integer("ok", { mode: "boolean" }).notNull().default(true),
+    error: text("error"),
+    durationMs: integer("duration_ms"),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(strftime('%s', 'now'))`),
+  },
+  (table) => [index("ai_logs_created_at_idx").on(table.createdAt)],
+);
+
+export const adminActivityLogs = sqliteTable(
+  "admin_activity_logs",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => createId()),
+    label: text("label").notNull(),
+    summary: text("summary").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(strftime('%s', 'now'))`),
+  },
+  (table) => [index("admin_activity_logs_created_at_idx").on(table.createdAt)],
+);

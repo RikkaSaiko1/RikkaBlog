@@ -277,7 +277,7 @@ export function SiteConfigManager() {
           </Field>
         </Section>
 
-        <Section index="05" title="AI 配置" description="用于文章编辑器内的写作助手。">
+        <Section index="05" title="AI 配置" description="站点内 AI 功能共用 API 与模型，输出参数由服务商默认值决定。">
           <Field label="API Key" help="仅在服务端加密保存。"><input type="password" value={form.aiConfig.apiKey} onChange={(e) => update("aiConfig", { ...form.aiConfig, apiKey: e.target.value })} /></Field>
           <Field label="Base URL"><input value={form.aiConfig.baseUrl} onChange={(e) => update("aiConfig", { ...form.aiConfig, baseUrl: e.target.value })} /></Field>
           <div className="model-fetch-row">
@@ -308,8 +308,6 @@ export function SiteConfigManager() {
             models={modelOptions}
             fetched={modelsQuery.data !== undefined}
           />
-          <Field label="Max Tokens"><input type="number" value={form.aiConfig.maxTokens} onChange={(e) => update("aiConfig", { ...form.aiConfig, maxTokens: Number(e.target.value) })} /></Field>
-          <Field label="Temperature"><input type="number" step="0.1" value={form.aiConfig.temperature} onChange={(e) => update("aiConfig", { ...form.aiConfig, temperature: Number(e.target.value) })} /></Field>
           <Field label="系统提示词" full><textarea rows={5} value={form.aiConfig.systemPrompt} onChange={(e) => update("aiConfig", { ...form.aiConfig, systemPrompt: e.target.value })} /></Field>
         </Section>
 
@@ -332,6 +330,52 @@ export function SiteConfigManager() {
           <Field label="大标题" full help="用 *内容* 表示高亮（斜体），用换行表示换行，例如：人生苦短，↵我用 *Python*。"><textarea rows={2} value={form.heroTitle} onChange={(e) => update("heroTitle", e.target.value)} /></Field>
           <Field label="引导语" full help="显示在大标题下方的一句话介绍。"><textarea rows={2} value={form.heroLead} onChange={(e) => update("heroLead", e.target.value)} /></Field>
         </Section>
+
+        <Section index="08" title="天气配置" description="控制天气卡片显示、位置与和风天气密钥。">
+          <Field label="天气卡片" help="关闭后，前台不再显示天气卡片。">
+            <select
+              name="weather-enabled"
+              value={form.weatherConfig.enabled ? "enabled" : "disabled"}
+              onChange={(e) => update("weatherConfig", { ...form.weatherConfig, enabled: e.target.value === "enabled" })}
+            >
+              <option value="enabled">启用</option>
+              <option value="disabled">关闭</option>
+            </select>
+          </Field>
+          <Field label="固定城市" help="关闭访客定位后使用；例如：北京。">
+            <input
+              name="weather-location"
+              value={form.weatherConfig.location}
+              onChange={(e) => update("weatherConfig", { ...form.weatherConfig, location: e.target.value })}
+              placeholder="北京"
+            />
+          </Field>
+          <Field
+            label="和风天气 API Key"
+            full
+            help="仅用于服务端天气请求，不会返回给访客。留空时使用 Cloudflare Worker Secret：QWEATHER_KEY。"
+          >
+            <input
+              type="password"
+              name="weather-api-key"
+              autoComplete="new-password"
+              value={form.weatherConfig.apiKey}
+              onChange={(e) => update("weatherConfig", { ...form.weatherConfig, apiKey: e.target.value })}
+              placeholder="输入和风天气 API Key"
+            />
+          </Field>
+          <Field label="跟随访客定位" help="开启后按访客 IP 的城市信息查询；关闭后使用上面的固定城市。">
+            <select
+              name="weather-follow-visitor"
+              value={form.weatherConfig.followVisitor ? "enabled" : "disabled"}
+              onChange={(e) => update("weatherConfig", { ...form.weatherConfig, followVisitor: e.target.value === "enabled" })}
+            >
+              <option value="enabled">开启</option>
+              <option value="disabled">关闭</option>
+            </select>
+          </Field>
+        </Section>
+
       </form>
     </>
   );

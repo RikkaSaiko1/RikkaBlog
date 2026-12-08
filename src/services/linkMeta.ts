@@ -17,8 +17,8 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_EXTRACT_CHARS = 300_000;
 
 const BLOCKED_HOST_PATTERNS = [
-  /^localhost$/i,
-  /\.localhost$/i,
+  /^localhost\.?$/i,
+  /\.localhost\.?$/i,
   /^127\./,
   /^10\./,
   /^192\.168\./,
@@ -26,6 +26,8 @@ const BLOCKED_HOST_PATTERNS = [
   /^169\.254\./,
   /^0\.0\.0\.0$/,
   /^\[::1\]$/,
+  /^\[::ffff:127\./i,
+  /^\[fe80:/i,
   /^\[f[cd]/i,
 ];
 

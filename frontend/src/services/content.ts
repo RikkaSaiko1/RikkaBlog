@@ -202,5 +202,7 @@ export const contentApi = {
   weather: (location: string) =>
     getJson<WeatherResponse>(`/api/weather${location ? `?location=${encodeURIComponent(location)}` : ""}`),
   neteasePlaylist: (id: string) => getJson<NeteasePlaylist>(`/api/music/playlist?id=${encodeURIComponent(id)}`),
+  refreshNeteasePlaylist: (id: string) =>
+    getJson<NeteasePlaylist>(`/api/music/playlist?id=${encodeURIComponent(id)}&refresh=1`),
   applyFriendLink: (body: FriendLinkApplyPayload) => postJson<{ success: true }>("/api/friend-links/apply", body),
 };

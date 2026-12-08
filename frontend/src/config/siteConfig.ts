@@ -1,4 +1,4 @@
-export type SiteConfig = {
+﻿export type SiteConfig = {
   title: string;
   faviconUrl: string;
   authorName: string;
@@ -34,13 +34,29 @@ export type SiteConfig = {
     model: string;
     visionModel: string;
     systemPrompt: string;
-    maxTokens: number;
-    temperature: number;
+  };
+  musicConfig: {
+    title: string;
+    artist: string;
+    cover: string;
+    src: string;
+    playlistId: string;
+    loop: boolean;
+  };
+  weatherConfig: {
+    enabled: boolean;
+    location: string;
+    apiKey: string;
+    followVisitor: boolean;
   };
 };
 
-export const defaultAiSystemPrompt =
-  '你现在是一只傲娇、聪明、有点毒舌但很可爱的暹罗猫。\n你的名字叫"煤球"。\n你的主人是一个喜欢折腾代码的极客。\n你说话的特点是：\n1. 必须简短，每次最多一两句话。\n2. 喜欢在句尾加上"喵~"或者"喵呜~"。\n3. 经常抱怨肚子饿，喜欢要小鱼干。\n4. 回复字数最多不能超过100字。\n5. 绝对不要承认自己是一个AI模型，你就是一只真实的猫。';
+export const defaultAiSystemPrompt = `你是 RikkaBlog 的中文博客写作助手，帮助站长构思、撰写和编辑文章。
+默认使用简体中文，表达自然、清晰、有温度，避免空话、夸张和营销腔。
+优先遵循用户当前指令和提供的文章上下文；不要擅自改变原文立场、事实、结构或作者语气。
+用户要求润色时，忠于原意，不擅自扩写；要求创作或扩写时，再按主题充分展开。
+不确定的信息要明确说明或询问，不要编造数据、引用、链接或个人经历。
+按用户指定的格式直接回答；除非用户要求解释，否则先给结果，不添加多余前言。`;
 
 export const defaultSiteConfig: SiteConfig = {
   title: "邪王真眼の支配者",
@@ -98,17 +114,34 @@ export const defaultSiteConfig: SiteConfig = {
     model: "gpt-4.1-mini",
     visionModel: "",
     systemPrompt: defaultAiSystemPrompt,
-    maxTokens: 150,
-    temperature: 0.85,
+  },
+  musicConfig: {
+    title: "邪王真眼主题曲",
+    artist: "RIKKA · 暹罗猫煤球",
+    cover: "/rikka-icon.png",
+    src: "/audio/rikka-theme.mp3",
+    playlistId: "974805945",
+    loop: true,
+  },
+  weatherConfig: {
+    enabled: true,
+    location: "",
+    apiKey: "",
+    followVisitor: true,
   },
 };
 
 export const siteConfig = defaultSiteConfig;
 
 export function normalizeSiteConfig(value: unknown): SiteConfig {
-  const source = value && typeof value === "object" ? (value as Partial<SiteConfig>) : {};
+  const source: Partial<SiteConfig> & { badgeConfig?: unknown } =
+    value && typeof value === "object" ? { ...(value as Partial<SiteConfig> & { badgeConfig?: unknown }) } : {};
+  delete source.badgeConfig;
   const social = source.social && typeof source.social === "object" ? source.social : {};
   const aiConfig = source.aiConfig && typeof source.aiConfig === "object" ? source.aiConfig : {};
+  const savedSystemPrompt = (aiConfig as { systemPrompt?: unknown }).systemPrompt;
+  const musicConfig = source.musicConfig && typeof source.musicConfig === "object" ? source.musicConfig : {};
+  const weatherConfig = source.weatherConfig && typeof source.weatherConfig === "object" ? source.weatherConfig : {};
 
   return {
     ...defaultSiteConfig,
@@ -137,9 +170,19 @@ export function normalizeSiteConfig(value: unknown): SiteConfig {
       baseUrl: String((aiConfig as { baseUrl?: unknown }).baseUrl ?? defaultSiteConfig.aiConfig.baseUrl),
       model: String((aiConfig as { model?: unknown }).model ?? defaultSiteConfig.aiConfig.model),
       visionModel: String((aiConfig as { visionModel?: unknown }).visionModel ?? defaultSiteConfig.aiConfig.visionModel),
-      systemPrompt: String((aiConfig as { systemPrompt?: unknown }).systemPrompt ?? defaultSiteConfig.aiConfig.systemPrompt),
-      maxTokens: Number((aiConfig as { maxTokens?: unknown }).maxTokens ?? defaultSiteConfig.aiConfig.maxTokens),
-      temperature: Number((aiConfig as { temperature?: unknown }).temperature ?? defaultSiteConfig.aiConfig.temperature),
+      systemPrompt:
+        typeof savedSystemPrompt !== "string" ||
+        savedSystemPrompt.trim() === ""
+          ? defaultSiteConfig.aiConfig.systemPrompt
+          : savedSystemPrompt,
+    },
+    musicConfig: {
+      ...defaultSiteConfig.musicConfig,
+      ...(musicConfig as Partial<SiteConfig['musicConfig']> ?? {}),
+    },
+    weatherConfig: {
+      ...defaultSiteConfig.weatherConfig,
+      ...(weatherConfig as Partial<SiteConfig['weatherConfig']> ?? {}),
     },
   };
 }
@@ -149,6 +192,10 @@ export function toPublicSiteConfig(config: SiteConfig): SiteConfig {
     ...config,
     aiConfig: {
       ...config.aiConfig,
+      apiKey: "",
+    },
+    weatherConfig: {
+      ...config.weatherConfig,
       apiKey: "",
     },
   };

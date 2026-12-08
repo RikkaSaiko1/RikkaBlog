@@ -1,31 +1,32 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { adminApi } from "./adminApi";
+import { adminApi, type AdminActivityItem, type AdminStatKey } from "./adminApi";
 import { useSiteConfig } from "../context/SiteConfigProvider";
+import { getStatTrendDisplay } from "./statTrend";
 
 const statConfig: Array<{
-  key: keyof Awaited<ReturnType<typeof adminApi.stats>>;
+  key: AdminStatKey;
   label: string;
-  trend: string;
   icon: string;
   color: string;
 }> = [
-  { key: "posts", label: "文章", trend: "+12%", icon: "¶", color: "#6de4e0" },
-  { key: "moments", label: "瞬间", trend: "+4", icon: "◌", color: "#ff8fae" },
-  { key: "projects", label: "项目", trend: "+1", icon: "◇", color: "#a99cff" },
-  { key: "pages", label: "页面", trend: "0", icon: "□", color: "#8ee7a8" },
-  { key: "friendLinks", label: "友链", trend: "+2", icon: "∞", color: "#f5a7cf" },
-  { key: "comments", label: "评论", trend: "+18%", icon: "⊙", color: "#8ca9ff" },
-  { key: "users", label: "用户", trend: "+9%", icon: "♙", color: "#b8c2d8" },
+  { key: "posts", label: "文章", icon: "¶", color: "#6de4e0" },
+  { key: "moments", label: "瞬间", icon: "◌", color: "#ff8fae" },
+  { key: "projects", label: "项目", icon: "◇", color: "#a99cff" },
+  { key: "pages", label: "页面", icon: "□", color: "#8ee7a8" },
+  { key: "friendLinks", label: "友链", icon: "∞", color: "#f5a7cf" },
+  { key: "comments", label: "评论", icon: "⊙", color: "#8ca9ff" },
+  { key: "users", label: "用户", icon: "♙", color: "#b8c2d8" },
 ];
 
 const weekdayLabels = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
-const activityMeta: Record<string, { label: string; icon: string }> = {
+const activityMeta: Record<AdminActivityItem["type"], { label: string; icon: string }> = {
   post: { label: "发布文章", icon: "¶" },
   comment: { label: "收到评论", icon: "⊙" },
   moment: { label: "更新瞬间", icon: "◌" },
   friend: { label: "友链申请", icon: "∞" },
+  delete: { label: "删除内容", icon: "×" },
 };
 
 function relativeTime(iso: string) {
@@ -111,17 +112,22 @@ export function AdminDashboard() {
         </div>
       ) : (
         <div className="stat-grid">
-          {statConfig.map((item) => (
-            <article className="stat-card" style={{ "--stat-color": item.color } as React.CSSProperties} key={item.key}>
-              <div className="stat-card-top">
-                <span className="stat-icon">{item.icon}</span>
-                <span className="stat-trend">{item.trend}</span>
-              </div>
-              <strong>{(query.data?.[item.key] ?? 0).toLocaleString("zh-CN")}</strong>
-              <small>{item.label}总数</small>
-              <a href={`/admin#${item.key === "friendLinks" ? "friends" : item.key}`}>管理 {item.label} →</a>
-            </article>
-          ))}
+          {statConfig.map((item) => {
+            const trend = getStatTrendDisplay(query.data?.trends?.[item.key]);
+            return (
+              <article className="stat-card" style={{ "--stat-color": item.color } as React.CSSProperties} key={item.key}>
+                <div className="stat-card-top">
+                  <span className="stat-icon">{item.icon}</span>
+                  <span className={`stat-trend ${trend.className}`} aria-label={trend.description} title={trend.description}>
+                    {trend.label}
+                  </span>
+                </div>
+                <strong>{(query.data?.[item.key] ?? 0).toLocaleString("zh-CN")}</strong>
+                <small>{item.label}总数</small>
+                <a href={`/admin#${item.key === "friendLinks" ? "friends" : item.key}`}>管理 {item.label} →</a>
+              </article>
+            );
+          })}
         </div>
       )}
 
@@ -177,7 +183,7 @@ export function AdminDashboard() {
               <div key={`${item.type}-${item.date}-${index}`}>
                 <span className="activity-icon">{activityMeta[item.type]?.icon}</span>
                 <p>
-                  <strong>{activityMeta[item.type]?.label}</strong>
+                  <strong>{item.label ?? activityMeta[item.type]?.label}</strong>
                   {item.text}
                   <small>{relativeTime(item.date)}</small>
                 </p>
@@ -186,7 +192,7 @@ export function AdminDashboard() {
             {!activityQuery.isLoading && !activityQuery.data?.items.length && (
               <div className="empty-state">
                 <strong>暂无动态</strong>
-                <small>发布文章、收到评论或友链申请后会出现在这里</small>
+                <small>发布内容、收到互动或删除内容后会出现在这里</small>
               </div>
             )}
           </div>
