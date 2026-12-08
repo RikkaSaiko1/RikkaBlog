@@ -1,10 +1,6 @@
 {
 	"$schema": "https://raw.githubusercontent.com/cloudflare/wrangler/main/config-schema.json",
 	"name": "rikkablog",
-	// 显式锁定账号：Workers Builds（GitHub CI）会把 CF_ACCOUNT_ID 之类的
-	// 同名变量当作 CLOUDFLARE_ACCOUNT_ID 读走，而那个账号里没有本站的 D1。
-	// 写在配置里优先级高于环境变量，本地与 CI 才不会落到不同账号。
-	"account_id": "b0e4ff674ae22e95ec68328f7093793e",
 	"main": "src/index.ts",
 	"compatibility_date": "2024-07-29",
 	"compatibility_flags": [
