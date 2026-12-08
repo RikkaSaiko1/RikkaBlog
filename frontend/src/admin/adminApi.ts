@@ -141,6 +141,9 @@ export type AdminAnime = {
   scoreX10: number | null;
   note: string | null;
   cover: string | null;
+  // 类型标签与条目简介，来自 Bangumi
+  tags: string[] | null;
+  summary: string | null;
   // Bangumi 条目 ID；有值说明这条是从 bgm.tv 同步来的
   bangumiId: number | null;
   sortOrder: number;
@@ -150,8 +153,11 @@ export type AdminAnime = {
 
 // 新建/编辑番剧时提交的字段。scoreX10 是 Bangumi 全站均分，
 // 由同步或导入写入，手动编辑表单不改它，所以这里可选。
-export type AnimePayload = Omit<AdminAnime, "id" | "createdAt" | "updatedAt" | "scoreX10"> & {
+// season 不再由表单提交（由播出日期派生），提交时可省略。
+export type AnimePayload = Omit<AdminAnime, "id" | "createdAt" | "updatedAt" | "scoreX10" | "season" | "sortOrder"> & {
   scoreX10?: number | null;
+  season?: string | null;
+  sortOrder?: number;
 };
 
 export type AdminBangumiSearchItem = {
@@ -166,6 +172,10 @@ export type AdminBangumiSearchItem = {
   // Bangumi 全站均分，仅用于挑选时参考
   score: number | null;
   cover: string | null;
+  // 条目简介（v0 搜索接口带 summary）
+  summary: string;
+  // 类型标签（最多 6 个）
+  tags: string[];
 };
 
 export type AdminBangumiSyncResult = {
@@ -232,7 +242,10 @@ export type AdminCommentItem = {
   content: string;
   status: "visible" | "hidden";
   username: string;
-  postTitle: string;
+  targetType: "post" | "anime";
+  targetSlug: string | null;
+  postTitle: string | null;
+  animeTitle: string | null;
   createdAt: string;
 };
 
@@ -365,7 +378,10 @@ export const adminApi = {
   updateNavItem: (id: string, body: Partial<Omit<AdminNavItem, "id" | "updatedAt">>) => request<AdminNavItem>(`/api/admin/nav-items/${id}`, json("PATCH", body)),
   reorderNavItems: (ids: string[]) => request<{ success: true }>("/api/admin/nav-items/reorder", json("PATCH", { ids })),
   deleteNavItem: (id: string) => request<{ success: true }>(`/api/admin/nav-items/${id}`, { method: "DELETE" }),
-  comments: (page = 1) => request<ListResponse<AdminCommentItem>>(`/api/admin/comments?page=${page}&pageSize=100`),
+  comments: (page = 1, targetType?: "post" | "anime") =>
+    request<ListResponse<AdminCommentItem>>(
+      `/api/admin/comments?page=${page}&pageSize=100${targetType ? `&targetType=${targetType}` : ""}`,
+    ),
   updateComment: (id: string, status: "visible" | "hidden") => request<AdminCommentItem>(`/api/admin/comments/${id}`, json("PATCH", { status })),
   deleteComment: (id: string) =>
     request<{ success: true; message: string }>(`/api/comments/${encodeURIComponent(id)}`, { method: "DELETE" }),

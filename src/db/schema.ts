@@ -204,7 +204,8 @@ export const comments = sqliteTable(
       .primaryKey()
       .$defaultFn(() => createId()),
     postId: text("post_id").references(() => posts.id, { onDelete: "cascade" }),
-    targetType: text("target_type", { enum: ["post"] }).notNull().default("post"),
+    // post = 文章评论；anime = 追番页的站内「锐评」（target_slug 存 bangumiId 或条目 id）
+    targetType: text("target_type", { enum: ["post", "anime"] }).notNull().default("post"),
     targetSlug: text("target_slug"),
     parentId: text("parent_id"),
     userId: text("user_id")
@@ -313,6 +314,9 @@ export const animeEntries = sqliteTable(
     scoreX10: integer("score_x10"),
     note: text("note"),
     cover: text("cover"),
+    // 类型标签（JSON 数组）与条目简介，来自 Bangumi，前台可展示
+    tags: text("tags", { mode: "json" }).$type<string[]>(),
+    summary: text("summary"),
     // Bangumi 条目 ID：有值说明这条是从 bgm.tv 同步来的，前台会挂外链。
     bangumiId: integer("bangumi_id"),
     sortOrder: integer("sort_order").notNull().default(0),

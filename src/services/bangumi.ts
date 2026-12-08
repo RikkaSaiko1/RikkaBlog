@@ -8,6 +8,10 @@
 
 export const BANGUMI_API_BASE = "https://api.bgm.tv";
 
+// 吐槽（短评）只有 Bangumi 新前端的 p1 接口提供：
+// v0 的 /v0/subjects/{id}/comments 是 404，旧版 /subject/{id}/comments 返回假 200 空错误。
+export const BANGUMI_NEXT_API_BASE = "https://next.bgm.tv";
+
 const BANGUMI_USER_AGENT = "RikkaBlog/1.0 (https://github.com/RikkaSaiko1/RikkaBlog)";
 
 // Bangumi 收藏类型：1 想看 / 2 看过 / 3 在看 / 4 搁置 / 5 抛弃
@@ -36,7 +40,10 @@ export type BangumiSubject = {
   rating?: { score?: number };
   // 收藏列表里内嵌的 subject 会带全站均分，条目详情端点是 rating.score
   score?: number;
+  // 条目详情端点是完整简介，收藏列表里叫 short_summary（约 360 字截断）
   summary?: string;
+  short_summary?: string;
+  tags?: Array<{ name: string }>;
 };
 
 export type BangumiCollection = {
@@ -58,6 +65,26 @@ export type BangumiSearchItem = {
   platform?: string;
   rating?: { score?: number };
   images?: BangumiImages;
+  summary?: string;
+  tags?: Array<{ name: string }>;
+};
+
+// 吐槽（短评）：来自 next.bgm.tv 的 p1 接口
+export type BangumiComment = {
+  id: number;
+  user?: {
+    id?: number;
+    username?: string;
+    nickname?: string;
+    avatar?: { small?: string; medium?: string; large?: string };
+  };
+  // 写这条吐槽时该用户的收藏状态：2 看过 / 3 在看 / 4 搁置 / 5 抛弃
+  type?: number;
+  // 0-10 整数，0 表示没打分
+  rate?: number;
+  comment?: string;
+  // Unix 秒
+  updatedAt?: number;
 };
 
 // 从 Bangumi 条目/收藏换算出来的追番记录，字段与 anime_entries 一一对应
@@ -73,6 +100,9 @@ export type BangumiAnimeDraft = {
   scoreX10: number | null;
   note: string | null;
   cover: string | null;
+  // 条目简介与类型标签，来自 Bangumi；收藏接口只给截断版，同步时会用详情端点补全
+  summary: string | null;
+  tags: string[] | null;
 };
 
 type FetchOptions = {
@@ -83,6 +113,8 @@ type FetchOptions = {
 type RequestOptions = FetchOptions & {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
+  // 少数接口（p1 吐槽）不在 api.bgm.tv 上，允许换 base
+  base?: string;
 };
 
 async function bangumiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -106,7 +138,7 @@ async function bangumiFetch<T>(path: string, options: RequestOptions = {}): Prom
 
   let response: Response;
   try {
-    response = await fetch(`${BANGUMI_API_BASE}${path}`, init);
+    response = await fetch(`${options.base ?? BANGUMI_API_BASE}${path}`, init);
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
       throw new Error("Bangumi 接口请求超时，请稍后重试");
@@ -157,6 +189,24 @@ export async function searchBangumiSubjects(keyword: string, limit = 10): Promis
 
 export async function fetchBangumiSubject(id: number, options: FetchOptions = {}): Promise<BangumiSubject> {
   return bangumiFetch<BangumiSubject>(`/v0/subjects/${id}`, options);
+}
+
+// 条目吐槽（短评）。走 p1 接口，默认顺序就是 updatedAt 倒序，也就是最新的在前；
+// sort / sort=created / sort=updated 都是无效参数，改了也不影响顺序，别加。
+export async function fetchBangumiSubjectComments(
+  subjectId: number,
+  options: FetchOptions & { limit?: number; offset?: number } = {},
+): Promise<{ data: BangumiComment[]; total: number }> {
+  const limit = Math.max(1, Math.min(20, options.limit ?? 5));
+  const offset = Math.max(0, options.offset ?? 0);
+  const payload = await bangumiFetch<{ data?: BangumiComment[]; total?: number }>(
+    `/p1/subjects/${subjectId}/comments?limit=${limit}&offset=${offset}`,
+    { ...options, base: BANGUMI_NEXT_API_BASE },
+  );
+  return {
+    data: Array.isArray(payload.data) ? payload.data : [],
+    total: typeof payload.total === "number" ? payload.total : 0,
+  };
 }
 
 export async function fetchBangumiCollections(
@@ -231,6 +281,24 @@ function pickCover(images: BangumiImages | undefined): string | null {
   return images.common || images.large || images.medium || images.small || images.grid || null;
 }
 
+// 简介：详情端点给 summary，收藏列表里是截断过的 short_summary，两者取其一。
+// Bangumi 的中文简介后面会跟「[简介原文]」再接一整段日文，弹窗里塞两段太长，只留中文。
+function pickSummary(subject: BangumiSubject): string | null {
+  const raw = (subject.summary || subject.short_summary || "").trim();
+  if (!raw) return null;
+  const chinese = raw.split(/\[\s*简介原文\s*\]/)[0].trim();
+  return chinese || raw;
+}
+
+// 类型标签：只留名字，去掉空白和重复，最多 8 个（详情弹窗里再多就挤了）。
+function pickTags(subject: BangumiSubject): string[] | null {
+  const names = (Array.isArray(subject.tags) ? subject.tags : [])
+    .map((tag) => (tag?.name ?? "").trim())
+    .filter(Boolean);
+  const unique = [...new Set(names)].slice(0, 8);
+  return unique.length > 0 ? unique : null;
+}
+
 // Bangumi 的收藏类型 → 本项目的四种状态。
 // 5（抛弃）没有对应状态，归到搁置，避免同步时静默丢条目。
 const STATUS_BY_COLLECTION_TYPE: Record<BangumiCollectionType, AnimeStatusValue> = {
@@ -265,6 +333,8 @@ export function mapCollectionToAnime(collection: BangumiCollection): BangumiAnim
     scoreX10: scoreX10FromSubject(subject),
     note: comment || null,
     cover: pickCover(subject.images),
+    summary: pickSummary(subject),
+    tags: pickTags(subject),
   };
 }
 
@@ -299,6 +369,8 @@ export function mapSubjectToAnime(subject: BangumiSubject): BangumiAnimeDraft | 
     scoreX10: scoreX10FromSubject(subject),
     note: null,
     cover: pickCover(subject.images),
+    summary: pickSummary(subject),
+    tags: pickTags(subject),
   };
 }
 

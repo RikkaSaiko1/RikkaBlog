@@ -33,7 +33,11 @@ export type AnimeEntry = {
   scoreX10?: number | null;
   note: string | null;
   cover: string | null;
-  // Bangumi 条目 ID；有值说明这条来自 bgm.tv，前台会给标题挂外链
+  // 类型标签（JSON 数组，来自 Bangumi），null/空数组表示没有
+  tags?: string[] | null;
+  // 条目简介（来自 Bangumi），详情弹窗里展示
+  summary?: string | null;
+  // Bangumi 条目 ID；有值说明这条来自 bgm.tv，详情弹窗里给一个外链
   bangumiId?: number | null;
   sortOrder: number;
 };
@@ -44,4 +48,40 @@ export const ANIME_STATUS_LABEL: Record<AnimeStatus, string> = {
   paused: "搁置",
   planned: "想看",
   dropped: "抛弃",
+};
+
+// 详情弹窗里的「吐槽」：来自 Bangumi 短评（next.bgm.tv 的 p1 接口），
+// 由 GET /api/anime/:bangumiId/comments 实时拉取，不落库。
+export type AnimeComment = {
+  id: number;
+  nickname: string;
+  avatar: string | null;
+  // 十分制整数；null 表示这条吐槽没打分
+  rate: number | null;
+  comment: string;
+  updatedAt: string | null;
+};
+
+export type AnimeCommentResponse = {
+  // Bangumi 上的吐槽总数，用于「共 N 条」提示
+  total: number;
+  comments: AnimeComment[];
+  // 还有没有更早的吐槽；配合 nextOffset 做滚动续拉
+  hasMore: boolean;
+  // 下一页起点（Bangumi 原始列表 offset，不是过滤后的条数）
+  nextOffset: number;
+};
+
+// 详情弹窗里的「锐评」：站内用户评论，落在 comments 表
+// （target_type = "anime"，target_slug 存 bangumiId）。
+// 未登录可查看，登录后可发表。
+export type AnimeReview = {
+  id: string;
+  content: string;
+  createdAt: string;
+  user: {
+    id: string;
+    username: string;
+    avatarUrl: string | null;
+  };
 };

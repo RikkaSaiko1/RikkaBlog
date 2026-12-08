@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   color-scheme: light;
   --paper: #f3efe5;
   --paper-2: #e9e2d3;
@@ -5466,6 +5466,7 @@ body::before {
   overflow: hidden;
   border: 1px solid var(--glass-border);
   border-radius: 18px;
+  cursor: pointer;
   background:
     linear-gradient(145deg, rgb(255 255 255 / 9%), transparent 52%),
     var(--glass);
@@ -5479,6 +5480,12 @@ body::before {
 .anime-tile:hover {
   border-color: var(--line-strong);
   transform: translateY(-2px);
+}
+
+/* 卡片现在整块可点，键盘 Tab 到时要看得见焦点 */
+.anime-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 @keyframes anime-tile-in {
@@ -5672,5 +5679,494 @@ body::before {
 
   .anime-tile:hover {
     transform: none;
+  }
+}
+
+/* ===== 追番详情弹窗 ===== */
+
+/* 弹窗复用了 .command-panel + .prototype-dialog 的遮罩与外壳，
+   这里只覆盖宽度和内部排版 */
+.anime-detail-dialog {
+  width: min(840px, calc(100% - 32px));
+}
+
+.anime-detail-dialog header h2 {
+  /* 番名常常很长，弹窗标题允许换行，不撑破头部 */
+  margin-top: 8px;
+  font-size: 24px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.anime-detail {
+  /* 封面 + 右侧数据分两列；右列高度由封面（3:4）决定，底部与封面底边对齐 */
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 20px;
+  padding: 22px 24px;
+}
+
+/* 封面比卡片里的 84px 大一号，仍保持 3:4 海报比例 */
+.anime-detail-cover {
+  width: 100%;
+  overflow: hidden;
+  aspect-ratio: 3 / 4;
+  border-radius: 14px;
+  background: var(--control-hover);
+  box-shadow: 0 10px 26px rgb(0 0 0 / 18%);
+}
+
+.anime-detail-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 右列绝对定位铺满，内容再长也不会把弹窗撑高 */
+.anime-detail-body {
+  position: relative;
+  min-width: 0;
+}
+
+.anime-detail-body-inner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 四项数据用两列网格，窄屏自动落到一列 */
+.anime-detail-facts {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.anime-detail-fact {
+  display: grid;
+  gap: 4px;
+  padding: 9px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  background: var(--control);
+}
+
+.anime-detail-fact > span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.anime-detail-fact > strong {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.anime-detail-progress {
+  flex: none;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--control-track);
+}
+
+.anime-detail-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.anime-detail-tags {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.anime-detail-section > h3 {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* 简介吃掉右列剩余高度，收在封面底边；超出部分在内部滚动 */
+.anime-detail-section-summary {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  /* 至少留 4 行；右列内容过多时整列滚动，不会把简介挤没 */
+  min-height: 88px;
+}
+
+.anime-detail-section-summary > h3 {
+  flex: none;
+}
+
+.anime-detail-summary,
+.anime-detail-note {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
+.anime-detail-summary {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--accent) 45%, transparent) transparent;
+  /* 右侧留出滚动条空间，文字不贴着条 */
+  padding-right: 6px;
+}
+
+.anime-detail-summary::-webkit-scrollbar {
+  width: 6px;
+}
+
+.anime-detail-summary::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.anime-detail-summary::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.anime-detail-note {
+  flex: none;
+  color: var(--muted);
+}
+
+/* 吐槽：位于右列最下方，简介吃掉剩余高度后这里自然落在底部。
+   条数固定 5 条以内，不再单独给滚动，跟随右列整体滚动。 */
+.anime-detail-section-comments {
+  flex: none;
+  padding-top: 2px;
+  border-top: 1px solid var(--glass-border);
+}
+
+.anime-detail-section-comments > h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.anime-detail-comments-count {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  opacity: 0.8;
+}
+
+.anime-detail-comments {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.anime-detail-comment {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.anime-detail-comment-avatar {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--control);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.anime-detail-comment-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.anime-detail-comment-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.anime-detail-comment-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.anime-detail-comment-name {
+  overflow: hidden;
+  max-width: 12em;
+  color: var(--ink);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.anime-detail-comment-rate {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.anime-detail-comment-text {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.65;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* 长吐槽折叠到 5 行，点「展开」看全文。
+   用 max-height + overflow 而不是 -webkit-line-clamp：
+   折叠后 scrollHeight 仍是完整内容高度，才能反复复测是否需要折叠。 */
+.anime-detail-comment-text.is-collapsed {
+  max-height: calc(5 * 1.65em);
+  overflow: hidden;
+}
+
+.anime-detail-comment-toggle {
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.anime-detail-comment-toggle:hover {
+  text-decoration: underline;
+}
+
+.anime-detail-comments-more {
+  padding: 10px 0 2px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: center;
+}
+
+.anime-detail-comments-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* footer 左侧按钮组：靠左排，把「关闭」顶到最右 */
+.anime-detail-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-right: auto;
+}
+
+.anime-detail-comments-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.anime-detail-comments-button-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--control-track);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 二级吐槽弹层：盖在详情之上，宽度略窄一些 */
+.anime-comments-panel {
+  z-index: 90;
+}
+
+.anime-comments-dialog {
+  width: min(600px, calc(100% - 32px));
+}
+
+.anime-comments-dialog header h2 {
+  margin-top: 8px;
+  font-size: 20px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.anime-comments-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  /* 内容多时弹层内部滚动，不撑破 max-height */
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px 24px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--accent) 45%, transparent) transparent;
+}
+
+.anime-comments-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.anime-comments-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.anime-comments-body::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* 弹层里两段之间用分隔线代替原来的「贴底」排版 */
+.anime-comments-body .anime-detail-section-comments {
+  padding-top: 14px;
+}
+
+.anime-comments-body .anime-detail-note {
+  color: var(--ink);
+  white-space: pre-line;
+}
+
+/* 锐评弹层：比吐槽弹层略宽一点，输入框和列表同宽好读 */
+.anime-reviews-dialog {
+  width: min(640px, calc(100% - 32px));
+}
+
+.anime-review-form {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.anime-review-form label {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.anime-review-form textarea {
+  width: 100%;
+  min-height: 88px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.65;
+  resize: vertical;
+}
+
+.anime-review-form textarea:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 1px;
+}
+
+.anime-review-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.anime-review-hint {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.anime-review-error {
+  margin: 0;
+  color: #ff9db8;
+  font-size: 12px;
+}
+
+/* 作者本人 / 管理员才有删除入口，跟时间同一行靠右 */
+.anime-detail-comment-delete {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.anime-detail-comment-delete:hover:not(:disabled) {
+  color: #ff9db8;
+}
+
+.anime-detail-comment-delete:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .anime-detail {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 18px;
+  }
+
+  .anime-detail-cover {
+    width: 156px;
+  }
+
+  /* 单列时不再靠绝对定位对齐封面，改回正常流 */
+  .anime-detail-body-inner {
+    position: static;
+    overflow: visible;
+  }
+
+  .anime-detail-summary {
+    max-height: 220px;
+    overflow: auto;
+  }
+
+  .anime-detail-footer-actions {
+    flex: 1 1 100%;
+    margin-right: 0;
+  }
+
+  .anime-comments-body {
+    max-height: min(56vh, 420px);
+    padding: 16px 18px;
   }
 }

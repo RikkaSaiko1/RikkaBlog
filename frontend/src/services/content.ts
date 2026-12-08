@@ -198,6 +198,15 @@ export const contentApi = {
   page: (slug: string) => getJson<{ title: string; slug: string; contentMd: string }>(`/api/pages/${slug}`),
   projects: () => getJson<ProjectItem[]>("/api/projects"),
   anime: () => getJson<import("../config/animeList").AnimeEntry[]>("/api/anime"),
+  animeComments: (bangumiId: number, limit = 10, offset = 0) =>
+    getJson<import("../config/animeList").AnimeCommentResponse>(
+      `/api/anime/${bangumiId}/comments?limit=${limit}&offset=${offset}`,
+    ),
+  // 站内「锐评」：读公开，写/删要登录（fetchWithAuth 由调用方传入）
+  animeReviews: (bangumiId: number | string) =>
+    getJson<import("../config/animeList").AnimeReview[]>(
+      `/api/comments?targetType=anime&targetSlug=${encodeURIComponent(String(bangumiId))}`,
+    ),
   friendLinks: () => getJson<FriendLinkItem[]>("/api/friend-links"),
   navigation: () => getJson<NavItem[]>("/api/navigation"),
   weather: (location: string) =>

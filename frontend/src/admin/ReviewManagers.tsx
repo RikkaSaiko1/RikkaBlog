@@ -4,20 +4,30 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import type { InfiniteData } from "@tanstack/react-query";
 import { adminApi } from "./adminApi";
 import type { AdminCommentItem, AdminUser, ListResponse } from "./adminApi";
-import { AdminToolbar, StateBlock, StatusChip } from "./AdminPrimitives";
+import { AdminToolbar, FilterSelect, StateBlock, StatusChip } from "./AdminPrimitives";
 import { useAuth } from "../hooks/useAuth";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pagination, useTablePageSize } from "./TablePagination";
 
 const commentQueryKey = ["admin", "comments", "infinite"] as const;
+type CommentTargetType = "post" | "anime";
 type AdminCommentsData = InfiniteData<ListResponse<AdminCommentItem>, number>;
+
+const commentTargetOptions: { value: CommentTargetType | ""; label: string }[] = [
+  { value: "", label: "全部评论" },
+  { value: "post", label: "文章评论" },
+  { value: "anime", label: "追番评论" },
+];
 
 export function CommentManager() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const [targetType, setTargetType] = useState<CommentTargetType | "">("");
+  // 分类进 queryKey：切换分类是另一份缓存，不会把两种评论的分页混在一起
+  const commentListKey = [...commentQueryKey, targetType || "all"] as const;
   const query = useInfiniteQuery({
-    queryKey: commentQueryKey,
-    queryFn: ({ pageParam }) => adminApi.comments(pageParam),
+    queryKey: commentListKey,
+    queryFn: ({ pageParam }) => adminApi.comments(pageParam, targetType || undefined),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => {
       const pagination = lastPage.pagination;
@@ -30,9 +40,9 @@ export function CommentManager() {
   const mutation = useMutation({
     mutationFn: ({ id, status }: { id: string; status: "visible" | "hidden" }) => adminApi.updateComment(id, status),
     onMutate: async ({ id, status }) => {
-      await queryClient.cancelQueries({ queryKey: commentQueryKey });
-      const previous = queryClient.getQueryData<AdminCommentsData>(commentQueryKey);
-      queryClient.setQueryData<AdminCommentsData>(commentQueryKey, (old) =>
+      await queryClient.cancelQueries({ queryKey: commentListKey });
+      const previous = queryClient.getQueryData<AdminCommentsData>(commentListKey);
+      queryClient.setQueryData<AdminCommentsData>(commentListKey, (old) =>
         old
           ? {
               ...old,
@@ -46,7 +56,7 @@ export function CommentManager() {
       return { previous };
     },
     onError: (_error, _vars, context) => {
-      if (context?.previous) queryClient.setQueryData(commentQueryKey, context.previous);
+      if (context?.previous) queryClient.setQueryData(commentListKey, context.previous);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["admin", "comments"] });
@@ -55,9 +65,9 @@ export function CommentManager() {
   const deleteMutation = useMutation({
     mutationFn: ({ id }: { id: string }) => adminApi.deleteComment(id),
     onMutate: async ({ id }) => {
-      await queryClient.cancelQueries({ queryKey: commentQueryKey });
-      const previous = queryClient.getQueryData<AdminCommentsData>(commentQueryKey);
-      queryClient.setQueryData<AdminCommentsData>(commentQueryKey, (old) =>
+      await queryClient.cancelQueries({ queryKey: commentListKey });
+      const previous = queryClient.getQueryData<AdminCommentsData>(commentListKey);
+      queryClient.setQueryData<AdminCommentsData>(commentListKey, (old) =>
         old
           ? {
               ...old,
@@ -74,7 +84,7 @@ export function CommentManager() {
       return { previous };
     },
     onError: (_error, _vars, context) => {
-      if (context?.previous) queryClient.setQueryData(commentQueryKey, context.previous);
+      if (context?.previous) queryClient.setQueryData(commentListKey, context.previous);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["admin", "comments"] });
@@ -84,12 +94,17 @@ export function CommentManager() {
     () => query.data?.pages.flatMap((page) => page.items) ?? [],
     [query.data],
   );
+  // 番剧锐评的归属是番剧，文章评论的归属是文章，标签和标题都要分开取
+  const commentTarget = (item: AdminCommentItem) =>
+    item.targetType === "anime"
+      ? { label: "评论番剧", title: item.animeTitle || item.targetSlug || "番剧未知" }
+      : { label: "评论文章", title: item.postTitle || "文章未知" };
   const commentRows = useMemo(() => {
     const term = search.trim().toLowerCase();
     return loadedCommentRows.filter(
       (item) =>
         !term ||
-        [item.username, item.postTitle, item.content]
+        [item.username, item.postTitle, item.animeTitle, item.targetSlug, item.content]
           .filter(Boolean)
           .join(" ")
           .toLowerCase()
@@ -135,7 +150,7 @@ export function CommentManager() {
           <ul className="comment-card-list" role="list">
             {commentRows.map((item, index) => {
               const sequence = index + 1;
-              const postTitle = item.postTitle || "文章未知";
+              const target = commentTarget(item);
               return (
                 <li key={item.id}>
                   <article className="comment-card">
@@ -173,8 +188,8 @@ export function CommentManager() {
                     </div>
                     <footer className="comment-card-footer">
                       <div className="comment-card-post">
-                        <span>评论文章</span>
-                        <strong>{postTitle}</strong>
+                        <span>{target.label}</span>
+                        <strong>{target.title}</strong>
                       </div>
                       <div className="comment-card-actions">
                         <Button
@@ -255,6 +270,17 @@ export function CommentManager() {
           search={search}
           onSearch={setSearch}
           onRefresh={() => void query.refetch()}
+          extraActions={
+            <FilterSelect
+              value={targetType}
+              onChange={(value) => {
+                setTargetType(value);
+                setExpandedCommentId(null);
+              }}
+              options={commentTargetOptions}
+              label="评论分类"
+            />
+          }
         />
         {query.error && query.data && (
           <Box role="alert" sx={{ color: "error.main", fontSize: 13 }}>
@@ -292,7 +318,7 @@ export function CommentManager() {
             <Typography component="span" variant="h6" sx={{ fontWeight: 800 }}>评论全文</Typography>
             {expandedComment && (
               <Typography component="span" variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.25 }}>
-                {expandedComment.username ?? "匿名用户"} · {expandedComment.postTitle ?? "文章未知"}
+                {expandedComment.username ?? "匿名用户"} · {commentTarget(expandedComment).title}
               </Typography>
             )}
           </Box>

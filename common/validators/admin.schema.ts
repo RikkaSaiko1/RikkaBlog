@@ -89,6 +89,8 @@ export const CreateAnimeSchema = z.object({
   scoreX10: z.number().int().min(0).max(100).nullable().optional(),
   note: z.string().trim().max(500).nullable().optional(),
   cover: z.string().trim().max(1000).nullable().optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).nullable().optional(),
+  summary: z.string().trim().max(2000).nullable().optional(),
   bangumiId: z.number().int().positive().nullable().optional(),
   sortOrder: z.number().int().min(0).max(9999).default(0),
 });

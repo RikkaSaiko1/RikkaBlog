@@ -427,6 +427,8 @@ export function FieldSelect<T extends string>({
         borderRadius: "11px",
         fontSize: 14,
         color: "inherit",
+        backgroundColor: "transparent",
+        appearance: "none",
         border: "1px solid var(--line)",
         "&:focus-visible": { borderColor: "rgb(137 149 255 / 55%)", boxShadow: "0 0 0 3px rgb(121 133 255 / 10%)" },
       }}

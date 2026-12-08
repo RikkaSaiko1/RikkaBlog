@@ -1,5 +1,5 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { DrizzleD1Database } from "drizzle-orm/d1";
 import * as schema from "../db/schema";
 import {
@@ -636,6 +636,8 @@ async function ensureAnimeTable(db: DrizzleD1Database<typeof schema>) {
     "ALTER TABLE anime_entries ADD COLUMN bangumi_id integer",
     "ALTER TABLE anime_entries ADD COLUMN air_date text",
     "ALTER TABLE anime_entries ADD COLUMN score_x10 integer",
+    "ALTER TABLE anime_entries ADD COLUMN tags text",
+    "ALTER TABLE anime_entries ADD COLUMN summary text",
   ]) {
     try {
       await db.run(statement);
@@ -672,6 +674,8 @@ app.post("/anime", async (c) => {
       scoreX10: parsed.data.scoreX10 ?? null,
       note: parsed.data.note ?? null,
       cover: parsed.data.cover ?? null,
+      tags: parsed.data.tags ?? null,
+      summary: parsed.data.summary ?? null,
       bangumiId: parsed.data.bangumiId ?? null,
       sortOrder: parsed.data.sortOrder,
       updatedAt: new Date(),
@@ -701,6 +705,8 @@ app.patch("/anime/:id", async (c) => {
       scoreX10: parsed.data.scoreX10 !== undefined ? parsed.data.scoreX10 : existing.scoreX10,
       note: parsed.data.note !== undefined ? parsed.data.note : existing.note,
       cover: parsed.data.cover !== undefined ? parsed.data.cover : existing.cover,
+      tags: parsed.data.tags !== undefined ? parsed.data.tags : existing.tags,
+      summary: parsed.data.summary !== undefined ? parsed.data.summary : existing.summary,
       bangumiId: parsed.data.bangumiId !== undefined ? parsed.data.bangumiId : existing.bangumiId,
       sortOrder: parsed.data.sortOrder ?? existing.sortOrder,
       updatedAt: new Date(),
@@ -768,6 +774,8 @@ app.get("/anime/bangumi/search", async (c) => {
         platform: item.platform ?? "",
         score: typeof item.rating?.score === "number" ? item.rating.score : null,
         cover: item.images?.common ?? item.images?.medium ?? item.images?.small ?? null,
+        summary: item.summary ?? "",
+        tags: Array.isArray(item.tags) ? item.tags.map((tag) => tag.name).slice(0, 6) : [],
       })),
     });
   } catch (error) {
@@ -915,6 +923,8 @@ app.post("/anime/bangumi/:subjectId", async (c) => {
         total: draft.total ?? existing.total,
         scoreX10: draft.scoreX10 ?? existing.scoreX10,
         cover: draft.cover ?? existing.cover,
+        summary: draft.summary ?? existing.summary,
+        tags: draft.tags ?? existing.tags,
         updatedAt: new Date(),
       })
       .where(eq(animeEntries.id, existing.id))
@@ -935,6 +945,8 @@ app.post("/anime/bangumi/:subjectId", async (c) => {
       scoreX10: draft.scoreX10,
       note: draft.note,
       cover: draft.cover,
+      summary: draft.summary,
+      tags: draft.tags,
       bangumiId: draft.bangumiId,
       updatedAt: new Date(),
     })
@@ -1067,12 +1079,19 @@ app.get("/comments", async (c) => {
   const db = c.get("db");
   const page = Math.max(1, Number(c.req.query("page") || "1"));
   const pageSize = Math.min(100, Math.max(1, Number(c.req.query("pageSize") || "10")));
+  // 分类筛选：不传 / 传非法值都当作「全部」
+  const targetTypeQuery = c.req.query("targetType");
+  const targetType = targetTypeQuery === "post" || targetTypeQuery === "anime" ? targetTypeQuery : undefined;
+  const targetFilter = targetType ? eq(comments.targetType, targetType) : undefined;
 
+  // 番剧锐评的 post_id 是 NULL，所以 posts 必须用 left join，否则整类评论会被过滤掉
   const rows = await db
     .select({
       id: comments.id,
       postId: comments.postId,
       userId: comments.userId,
+      targetType: comments.targetType,
+      targetSlug: comments.targetSlug,
       content: comments.content,
       status: comments.status,
       createdAt: comments.createdAt,
@@ -1082,14 +1101,50 @@ app.get("/comments", async (c) => {
     })
     .from(comments)
     .innerJoin(users, eq(comments.userId, users.id))
-    .innerJoin(posts, eq(comments.postId, posts.id))
+    .leftJoin(posts, eq(comments.postId, posts.id))
+    .where(targetFilter)
     .orderBy(desc(comments.createdAt))
     .limit(pageSize)
     .offset((page - 1) * pageSize);
 
-  const totalRow = await db.select({ count: sql<number>`count(*)` }).from(comments).get();
+  // 番剧标题单独查：target_slug 存的是 bangumiId，同步后条目 id 会变，标题得现查
+  const animeSlugs = rows
+    .filter((row) => row.targetType === "anime" && row.targetSlug)
+    .map((row) => String(row.targetSlug));
+  const animeTitles = new Map<string, string>();
 
-  return c.json({ items: rows, pagination: { page, pageSize, total: Number(totalRow?.count ?? 0) } });
+  if (animeSlugs.length > 0) {
+    const numericIds = animeSlugs
+      .map((slug) => Number(slug))
+      .filter((value) => Number.isInteger(value));
+    const conditions = [
+      numericIds.length > 0 ? inArray(animeEntries.bangumiId, numericIds) : undefined,
+      inArray(animeEntries.id, animeSlugs),
+    ].filter((condition) => condition !== undefined);
+    const entries = await db
+      .select({ id: animeEntries.id, bangumiId: animeEntries.bangumiId, title: animeEntries.title })
+      .from(animeEntries)
+      .where(or(...conditions));
+
+    for (const entry of entries) {
+      if (entry.bangumiId !== null) animeTitles.set(String(entry.bangumiId), entry.title);
+      animeTitles.set(entry.id, entry.title);
+    }
+  }
+
+  const items = rows.map((row) => ({
+    ...row,
+    postTitle: row.postTitle ?? null,
+    animeTitle: row.targetType === "anime" && row.targetSlug ? (animeTitles.get(String(row.targetSlug)) ?? null) : null,
+  }));
+
+  const totalRow = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(comments)
+    .where(targetFilter)
+    .get();
+
+  return c.json({ items, pagination: { page, pageSize, total: Number(totalRow?.count ?? 0) } });
 });
 
 app.patch("/comments/:id", async (c) => {

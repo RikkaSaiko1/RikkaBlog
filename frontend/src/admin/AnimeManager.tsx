@@ -1,5 +1,5 @@
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, List, ListItemButton, ListItemText, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
-import { AddRounded, CloudUploadRounded, DeleteOutlineRounded, EditRounded, SearchRounded } from "@mui/icons-material";
+import { CloudUploadRounded, DeleteOutlineRounded, EditRounded } from "@mui/icons-material";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi, type AdminAnime, type AdminBangumiSearchItem, type AnimeStatusValue } from "./adminApi";
@@ -58,7 +58,6 @@ const STATUS_LABEL: Record<AnimeStatusValue, string> = {
 
 type AnimeForm = {
   title: string;
-  season: string;
   // Bangumi 原始播出日期（YYYY-MM-DD）：前台优先显示这个，留空则显示季度
   airDate: string;
   status: AnimeStatusValue;
@@ -71,12 +70,14 @@ type AnimeForm = {
   cover: string;
   // Bangumi 条目 ID：留空表示手动录入；填了之后前台会挂 bgm.tv 外链
   bangumiId: string;
-  sortOrder: string;
+  // 类型标签（逗号分隔展示，存储为数组 JSON）
+  tags: string[];
+  // 条目简介
+  summary: string;
 };
 
 const emptyForm: AnimeForm = {
   title: "",
-  season: "",
   airDate: "",
   status: "planned",
   watched: "",
@@ -85,14 +86,14 @@ const emptyForm: AnimeForm = {
   note: "",
   cover: "",
   bangumiId: "",
-  sortOrder: "0",
+  tags: [],
+  summary: "",
 };
 
 function fromAnime(item?: AdminAnime): AnimeForm {
   if (!item) return emptyForm;
   return {
     title: item.title,
-    season: item.season ?? "",
     airDate: item.airDate ?? "",
     status: item.status,
     watched: item.watched === null ? "" : String(item.watched),
@@ -102,7 +103,8 @@ function fromAnime(item?: AdminAnime): AnimeForm {
     note: item.note ?? "",
     cover: item.cover ?? "",
     bangumiId: item.bangumiId === null ? "" : String(item.bangumiId),
-    sortOrder: String(item.sortOrder),
+    tags: item.tags ?? [],
+    summary: item.summary ?? "",
   };
 }
 
@@ -119,7 +121,7 @@ function toPayload(form: AnimeForm) {
   const rating = ratingValue ? Number(ratingValue) : null;
   return {
     title: form.title.trim(),
-    season: form.season.trim() || null,
+    // 季度列由播出日期自动派生；日期为空时保留原值不动（payload 里不带 season 字段即不更新）
     airDate: form.airDate.trim() || null,
     status: form.status,
     watched: toIntOrNull(form.watched),
@@ -129,7 +131,8 @@ function toPayload(form: AnimeForm) {
     note: form.note.trim() || null,
     cover: form.cover.trim() || null,
     bangumiId: toIntOrNull(form.bangumiId),
-    sortOrder: toIntOrNull(form.sortOrder) ?? 0,
+    tags: form.tags,
+    summary: form.summary.trim() || null,
   };
 }
 
@@ -243,7 +246,7 @@ export function AnimeManager() {
     const skippedHint = unlinked > 0 ? `\n另有 ${unlinked} 部未关联 Bangumi，会被跳过。` : "";
     setConfirmRequest({
       title: "上传到 Bangumi",
-      description: `把本地全部 ${linked} 部番剧上传到 Bangumi？\n\n会写入每部的状态、评分、感想到 bgm.tv，并按其进度重算已看集数。${skippedHint}\n这会直接覆盖你在 bgm.tv 上对应的收藏记录。`,
+      description: `把本地全部 ${linked} 部番剧上传到 Bangumi？\n\n会写入每部的状态、评分、吐槽到 bgm.tv，并按其进度重算已看集数。${skippedHint}\n这会直接覆盖你在 bgm.tv 上对应的收藏记录。`,
       confirmLabel: "上传",
       onConfirm: () => pushAllMutation.mutate(),
     });
@@ -291,62 +294,50 @@ export function AnimeManager() {
     });
   };
 
-  // 选中搜索结果：create 模式直接按 Bangumi ID 建一条，link 模式只把选中条目的 ID
-  // 和元信息填进正在编辑的表单（不走后端，避免按 bangumiId 查不到又插一条重复记录）。
-  const importMutation = useMutation({
-    mutationFn: adminApi.importBangumi,
-    onSuccess: async (result) => {
-      await invalidate();
-      setSearchOpen(false);
-      setSearchResults([]);
-      setSearchKeyword("");
-      setNotice(result.created ? `已从 Bangumi 添加「${result.item.title}」` : `已更新「${result.item.title}」`);
-
-      // 导入后顺手把表单填上，方便用户接着补状态和进度
-      setEditing(result.item);
-      setForm(fromAnime(result.item));
-      setOpen(true);
-    },
-    onError: (err) => setError(err instanceof Error ? err.message : "导入失败"),
-  });
-
-  // 关联模式：只把选中条目的 ID / 元信息写进表单，保存时由 PATCH 落到当前这条记录
-  const linkToBangumi = (item: AdminBangumiSearchItem) => {
+  // 选中搜索结果（create / link 通用）：只把选中条目的 ID 和元信息填进表单，点「保存」才落库。
+  // create 模式（从「添加」进来）选中后紧接着弹出编辑窗，让用户补状态和进度再保存。
+  const applySearchResultToForm = (item: AdminBangumiSearchItem) => {
     setForm((prev) => ({
       ...prev,
+      title: prev.title.trim() || item.nameCn || item.name,
       bangumiId: String(item.id),
       // 只补空字段，不覆盖用户已经手填的内容
       total: prev.total.trim() || (item.eps === null ? "" : String(item.eps)),
       cover: prev.cover.trim() || item.cover || "",
       airDate: prev.airDate.trim() || item.airDate,
-      season: prev.season.trim() || seasonFromDate(item.airDate),
+      tags: prev.tags.length > 0 ? prev.tags : item.tags,
+      summary: prev.summary.trim() || item.summary,
     }));
-    setSearchOpen(false);
-    setSearchResults([]);
+    setSearchOpen(false);    setSearchResults([]);
     setSearchKeyword("");
-    setNotice(`已关联 Bangumi 条目 #${item.id}，保存后生效`);
+    if (searchMode === "create") {
+      setError("");
+      setOpen(true);
+    } else {
+      setNotice(`已填入「${item.nameCn || item.name}」的信息，点「保存」完成添加`);
+    }
   };
 
-  const pickSearchResult = (item: AdminBangumiSearchItem) => {
-    if (searchMode === "link") linkToBangumi(item);
-    else importMutation.mutate(item.id);
-  };
+  // 关联模式：只把选中条目的 ID / 元信息写进表单，保存时由 PATCH 落到当前这条记录
+  const pickSearchResult = (item: AdminBangumiSearchItem) => applySearchResultToForm(item);
 
   const items = query.data?.items ?? [];
+  const [statusFilter, setStatusFilter] = useState<AnimeStatusValue | "all">("all");
   const filtered = useMemo(() => {
     const keyword = search.trim().toLowerCase();
-    if (!keyword) return items;
-    return items.filter((item) =>
-      `${item.title} ${item.season ?? ""} ${item.note ?? ""}`.toLowerCase().includes(keyword),
-    );
-  }, [items, search]);
+    return items.filter((item) => {
+      if (statusFilter !== "all" && item.status !== statusFilter) return false;
+      if (!keyword) return true;
+      return `${item.title} ${item.season ?? ""} ${item.note ?? ""}`.toLowerCase().includes(keyword);
+    });
+  }, [items, search, statusFilter]);
 
-  const openCreate = () => {
-    setEditing(null);
-    setForm(emptyForm);
-    setError("");
-    setOpen(true);
-  };
+  const statusCounts = useMemo(() => {
+    const counts = new Map<AnimeStatusValue | "all", number>();
+    counts.set("all", items.length);
+    for (const item of items) counts.set(item.status, (counts.get(item.status) ?? 0) + 1);
+    return counts;
+  }, [items]);
 
   // 「＋ 新增番剧」直接进 Bangumi 搜索：番剧的标题/集数/封面/放送日期
   // 手动收集太费劲，先搜到条目再由后端补齐元信息。
@@ -355,6 +346,14 @@ export function AnimeManager() {
     setSearchOpen(true);
     setSearchResults([]);
     setSearchKeyword(mode === "create" ? "" : form.title);
+  };
+
+  const openCreate = () => {
+    setEditing(null);
+    setForm(emptyForm);
+    setError("");
+    // 添加入口直接进 Bangumi 搜索；选中条目后再弹出编辑窗补状态和进度
+    openBangumiSearch("create");
   };
 
   const openEdit = (item: AdminAnime) => {
@@ -404,7 +403,7 @@ export function AnimeManager() {
         search={search}
         onSearch={setSearch}
         onRefresh={() => query.refetch()}
-        onCreate={() => openBangumiSearch("create")}
+        onCreate={openCreate}
         createLabel="添加"
         extraActions={
           <>
@@ -427,6 +426,21 @@ export function AnimeManager() {
           </>
         }
       />
+      <div className="anime-filters">
+        {([{ key: "all" as const, label: "全部" }, ...STATUS_OPTIONS.map((o) => ({ key: o.value, label: o.label }))]).map(
+          (item) => (
+            <button
+              key={item.key}
+              type="button"
+              className={`anime-filter${statusFilter === item.key ? " is-active" : ""}`}
+              onClick={() => setStatusFilter(item.key)}
+            >
+              {item.label}
+              <span className="anime-filter-count">{statusCounts.get(item.key) ?? 0}</span>
+            </button>
+          ),
+        )}
+      </div>
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
           {error}
@@ -540,39 +554,95 @@ export function AnimeManager() {
         <DialogTitle>{editing ? "编辑番剧" : "新增番剧"}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
+            {/* 封面预览置顶：URL 来自搜索结果或同步，无需手填 */}
+            <Stack direction="row" spacing={2} alignItems="flex-start">
+              <Box
+                sx={{
+                  flex: "0 0 auto",
+                  width: 180,
+                  height: 252,
+                  borderRadius: 1.5,
+                  overflow: "hidden",
+                  bgcolor: "action.hover",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontWeight: 800,
+                  fontSize: 40,
+                  color: "text.secondary",
+                }}
+              >
+                {form.cover ? (
+                  <Box
+                    component="img"
+                    src={form.cover}
+                    alt="封面预览"
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    sx={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                    onError={(event) => {
+                      const target = event.currentTarget;
+                      target.style.display = "none";
+                      if (target.parentElement) target.parentElement.textContent = form.title.slice(0, 1) || "?";
+                    }}
+                  />
+                ) : (
+                  form.title.slice(0, 1) || "?"
+                )}
+              </Box>
+              <Stack spacing={1} sx={{ flex: 1, minWidth: 0, alignSelf: "stretch" }}>
+                <TextField
+                  label="番剧名"
+                  value={form.title}
+                  onChange={(event) => setForm({ ...form, title: event.target.value })}
+                  required
+                  fullWidth
+                  autoFocus
+                />
+                {form.summary.trim() && (
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{
+                      lineHeight: 1.6,
+                      flex: 1,
+                      minHeight: 0,
+                      overflowY: "auto",
+                      // 与左侧封面同高对齐：封面 252px - 番剧名输入框(56) - 间距(8)
+                      maxHeight: 188,
+                    }}
+                  >
+                    {form.summary}
+                  </Typography>
+                )}
+              </Stack>
+            </Stack>
             <TextField
-              label="番剧名"
-              value={form.title}
-              onChange={(event) => setForm({ ...form, title: event.target.value })}
-              required
+              label="标签"
+              value={form.tags.join(" ")}
+              onChange={(event) => setForm({ ...form, tags: event.target.value.split(/\s+/).filter(Boolean) })}
               fullWidth
-              autoFocus
+              helperText="空格分隔，来自 Bangumi 条目，可自由增删"
             />
+            {/* 播出时间 + 状态同一行，各 240 对齐 */}
             <Stack direction="row" spacing={2}>
               <TextField
-                label="播出日期"
+                label="播出时间"
                 placeholder="2024-04-07"
                 value={form.airDate}
                 onChange={(event) => setForm({ ...form, airDate: event.target.value })}
-                fullWidth
-                helperText="前台优先显示完整日期，留空则显示季度"
+                sx={{ flex: 1 }}
+                helperText={seasonFromDate(form.airDate) ? `前台显示该日期（${seasonFromDate(form.airDate)}）` : "留空则显示季度"}
               />
-              <TextField
-                label="季度"
-                placeholder="2024 春"
-                value={form.season}
-                onChange={(event) => setForm({ ...form, season: event.target.value })}
-                fullWidth
-              />
+              <Box sx={{ width: 160, flexShrink: 0 }}>
+                <FieldSelect
+                  value={form.status}
+                  options={STATUS_OPTIONS}
+                  onChange={(value: AnimeStatusValue) => setForm({ ...form, status: value })}
+                  aria-label="观看状态"
+                />
+              </Box>
             </Stack>
-            <Box sx={{ maxWidth: 240 }}>
-              <FieldSelect
-                value={form.status}
-                options={STATUS_OPTIONS}
-                onChange={(value: AnimeStatusValue) => setForm({ ...form, status: value })}
-                aria-label="观看状态"
-              />
-            </Box>
             <Stack direction="row" spacing={2}>
               <TextField
                 label="已看集数"
@@ -580,15 +650,7 @@ export function AnimeManager() {
                 value={form.watched}
                 onChange={(event) => setForm({ ...form, watched: event.target.value })}
                 fullWidth
-                helperText="留空表示还没开始"
-              />
-              <TextField
-                label="总集数"
-                type="number"
-                value={form.total}
-                onChange={(event) => setForm({ ...form, total: event.target.value })}
-                fullWidth
-                helperText="连载中可留空"
+                helperText="留空表示还没开始；总集数由 Bangumi 自动填充"
               />
               <TextField
                 label="评分"
@@ -601,45 +663,13 @@ export function AnimeManager() {
               />
             </Stack>
             <TextField
-              label="封面图 URL"
-              value={form.cover}
-              onChange={(event) => setForm({ ...form, cover: event.target.value })}
-              fullWidth
-              helperText="留空则用番剧首字 + 自动配色做占位"
-            />
-            <TextField
-              label="一句话感想"
+              label="吐槽"
               value={form.note}
               onChange={(event) => setForm({ ...form, note: event.target.value })}
               fullWidth
               multiline
               minRows={2}
-            />
-            <Stack direction="row" spacing={2}>
-              <TextField
-                label="Bangumi ID"
-                type="number"
-                value={form.bangumiId}
-                onChange={(event) => setForm({ ...form, bangumiId: event.target.value })}
-                fullWidth
-                helperText="留空为手动录入；填写后前台会挂 bgm.tv 外链，全量同步也会按它对齐"
-              />
-              <Button
-                variant="outlined"
-                sx={{ alignSelf: "flex-start", mt: 1, whiteSpace: "nowrap" }}
-                startIcon={<SearchRounded fontSize="small" />}
-                onClick={() => openBangumiSearch("link")}
-              >
-                按标题搜索
-              </Button>
-            </Stack>
-            <TextField
-              label="排序"
-              type="number"
-              value={form.sortOrder}
-              onChange={(event) => setForm({ ...form, sortOrder: event.target.value })}
-              sx={{ maxWidth: 160 }}
-              helperText="数字小的排前面"
+              helperText="显示在追番详情弹窗的「吐槽」里"
             />
           </Stack>
         </DialogContent>
@@ -651,7 +681,7 @@ export function AnimeManager() {
         </DialogActions>
       </Dialog>
 
-      <Dialog open={searchOpen} onClose={() => setSearchOpen(false)} maxWidth="sm" fullWidth>
+      <Dialog open={searchOpen} onClose={() => setSearchOpen(false)} maxWidth="md" fullWidth>
         <DialogTitle>{searchMode === "link" ? "关联 Bangumi 条目" : "从 Bangumi 添加番剧"}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -700,15 +730,14 @@ export function AnimeManager() {
                   {searchResults.map((item) => (
                     <ListItemButton
                       key={item.id}
-                      disabled={importMutation.isPending}
                       onClick={() => pickSearchResult(item)}
-                      sx={{ alignItems: "flex-start", gap: 1.5, py: 1 }}
+                      sx={{ alignItems: "flex-start", gap: 2, py: 1.5 }}
                     >
                       <Box
                         sx={{
                           flex: "0 0 auto",
-                          width: 44,
-                          height: 62,
+                          width: 64,
+                          height: 88,
                           borderRadius: 1,
                           overflow: "hidden",
                           bgcolor: "action.hover",
@@ -727,16 +756,58 @@ export function AnimeManager() {
                       </Box>
                       <ListItemText
                         primary={item.nameCn || item.name}
-                        secondary={[
-                          item.nameCn ? item.name : null,
-                          item.airDate || null,
-                          item.eps === null ? null : `共 ${item.eps} 集`,
-                          item.platform || null,
-                          item.score === null ? null : `★ ${item.score.toFixed(1)}`,
-                          `bgm #${item.id}`,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
+                        secondary={
+                          <>
+                            <Box component="span" sx={{ display: "block", mt: 0.25 }}>
+                              {[
+                                item.nameCn ? item.name : null,
+                                item.airDate || null,
+                                item.eps === null ? null : `共 ${item.eps} 集`,
+                                item.platform || null,
+                                item.score === null ? null : `★ ${item.score.toFixed(1)}`,
+                                `bgm #${item.id}`,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </Box>
+                            {item.summary && (
+                              <Box
+                                component="span"
+                                sx={{
+                                  display: "-webkit-box",
+                                  WebkitLineClamp: 2,
+                                  WebkitBoxOrient: "vertical",
+                                  overflow: "hidden",
+                                  mt: 0.5,
+                                  lineHeight: 1.5,
+                                }}
+                              >
+                                {item.summary}
+                              </Box>
+                            )}
+                            {item.tags.length > 0 && (
+                              <Box component="span" sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mt: 1 }}>
+                                {item.tags.map((tag) => (
+                                  <Box
+                                    key={tag}
+                                    component="span"
+                                    sx={{
+                                      px: 0.75,
+                                      py: 0.25,
+                                      borderRadius: 999,
+                                      border: "1px solid",
+                                      borderColor: "divider",
+                                      fontSize: 10,
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    {tag}
+                                  </Box>
+                                ))}
+                              </Box>
+                            )}
+                          </>
+                        }
                         primaryTypographyProps={{ fontWeight: 600 }}
                         secondaryTypographyProps={{ component: "div", sx: { mt: 0.25 } }}
                       />
@@ -748,11 +819,6 @@ export function AnimeManager() {
           </Stack>
         </DialogContent>
         <DialogActions>
-          {searchMode === "create" && (
-            <Button startIcon={<AddRounded fontSize="small" />} onClick={openCreate} sx={{ mr: "auto" }}>
-              手动录入
-            </Button>
-          )}
           <Button onClick={() => setSearchOpen(false)}>关闭</Button>
         </DialogActions>
       </Dialog>

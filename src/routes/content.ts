@@ -7,6 +7,7 @@ import { animeEntries, friendLinks, moments, pageViews, pages, posts, projects }
 import type { Bindings } from "../types";
 import { ApplyFriendLinkSchema } from "../../common/validators/admin.schema";
 import { syncAnimeFromBangumi } from "../services/animeSync";
+import { fetchBangumiSubjectComments } from "../services/bangumi";
 import { ensureSiteSettingsTable, getSiteConfig } from "./siteConfig";
 
 type Variables = {
@@ -104,6 +105,8 @@ async function ensureAnimeEntriesTable(db: DrizzleD1Database<typeof schema>) {
     "ALTER TABLE anime_entries ADD COLUMN bangumi_id integer",
     "ALTER TABLE anime_entries ADD COLUMN air_date text",
     "ALTER TABLE anime_entries ADD COLUMN score_x10 integer",
+    "ALTER TABLE anime_entries ADD COLUMN tags text",
+    "ALTER TABLE anime_entries ADD COLUMN summary text",
   ]) {
     try {
       await db.run(statement);
@@ -174,6 +177,103 @@ app.get("/anime", async (c) => {
       updatedAt: row.updatedAt.toISOString(),
     })),
   );
+});
+
+// 条目吐槽（短评）：实时从 Bangumi 拉，不落库——吐槽变化快，缓存进数据库
+// 反而会让同步变慢、内容变旧。按条目做一层进程内短缓存，避免反复开关弹窗时重复请求。
+const ANIME_COMMENT_CACHE_TTL_MS = 5 * 60 * 1000;
+// Bangumi 一页最多 20 条，且最新一页里混着不少水贴，一页常常凑不够数，
+// 所以单次请求最多连翻这么多页（=最多 80 条原始数据），防止极端情况下打爆接口。
+const ANIME_COMMENT_MAX_PAGES = 4;
+const ANIME_COMMENT_PAGE_SIZE = 20;
+// 短评少于这个字数基本是「草」「+1」「好看」这类灌水，直接滤掉
+const ANIME_COMMENT_MIN_LENGTH = 4;
+type AnimeCommentDto = {
+  id: number;
+  nickname: string;
+  avatar: string | null;
+  rate: number | null;
+  comment: string;
+  updatedAt: string | null;
+};
+type AnimeCommentPayload = {
+  total: number;
+  comments: AnimeCommentDto[];
+  // 还有没有更早的吐槽；配合 nextOffset 做滚动续拉
+  hasMore: boolean;
+  // 下一页的起点（Bangumi 原始列表的 offset，不是过滤后的条数）
+  nextOffset: number;
+};
+const animeCommentCache = new Map<string, { at: number; payload: AnimeCommentPayload }>();
+
+app.get("/anime/:bangumiId/comments", async (c) => {
+  const subjectId = Number(c.req.param("bangumiId"));
+  if (!Number.isInteger(subjectId) || subjectId <= 0) {
+    return c.json({ message: "无效的 Bangumi 条目 ID" }, 400);
+  }
+  const limit = Math.max(1, Math.min(20, Number(c.req.query("limit") ?? 10) || 10));
+  const startOffset = Math.max(0, Number(c.req.query("offset") ?? 0) || 0);
+
+  const cacheKey = `${subjectId}:${startOffset}:${limit}`;
+  const cached = animeCommentCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < ANIME_COMMENT_CACHE_TTL_MS) {
+    return c.json(cached.payload);
+  }
+
+  try {
+    let offset = startOffset;
+    let total = 0;
+    let exhausted = false;
+    const comments: AnimeCommentDto[] = [];
+
+    for (let page = 0; page < ANIME_COMMENT_MAX_PAGES && comments.length < limit; page += 1) {
+      const { data, total: fetchedTotal } = await fetchBangumiSubjectComments(subjectId, {
+        limit: ANIME_COMMENT_PAGE_SIZE,
+        offset,
+      });
+      total = fetchedTotal;
+      if (data.length === 0) {
+        exhausted = true;
+        break;
+      }
+      for (const item of data) {
+        // offset 逐条推进而不是按页推进：可能在一页中间就凑够了 limit，
+        // 剩下的留给下一次请求，避免重复或漏掉吐槽。
+        offset += 1;
+        const comment = (item.comment ?? "").trim();
+        if (comment.length < ANIME_COMMENT_MIN_LENGTH) continue;
+        comments.push({
+          id: item.id,
+          nickname: item.user?.nickname ?? item.user?.username ?? "匿名",
+          avatar: item.user?.avatar?.small ?? null,
+          rate: typeof item.rate === "number" && item.rate > 0 ? item.rate : null,
+          comment,
+          updatedAt: typeof item.updatedAt === "number" ? new Date(item.updatedAt * 1000).toISOString() : null,
+        });
+        if (comments.length >= limit) break;
+      }
+      if (data.length < ANIME_COMMENT_PAGE_SIZE) {
+        exhausted = true;
+        break;
+      }
+    }
+
+    const payload: AnimeCommentPayload = {
+      total,
+      comments,
+      hasMore: !exhausted && offset < total,
+      nextOffset: offset,
+    };
+    animeCommentCache.set(cacheKey, { at: Date.now(), payload });
+    return c.json(payload);
+  } catch (error) {
+    console.warn(
+      `bangumi subject ${subjectId} comments fetch failed:`,
+      error instanceof Error ? error.message : error,
+    );
+    // 拿不到就返回空列表，别让详情弹窗跟着报错
+    return c.json({ total: 0, comments: [], hasMore: false, nextOffset: startOffset });
+  }
 });
 
 app.get("/friend-links", async (c) => {
