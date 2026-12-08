@@ -9,6 +9,7 @@ import { AdminPostEditorPage } from "./pages/AdminPostEditorPage";
 import { AboutPage } from "./pages/AboutPage";
 import { FriendsPage } from "./pages/FriendsPage";
 import { MomentsPage } from "./pages/MomentsPage";
+import AnimePage from "./pages/AnimePage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { SearchPage } from "./pages/SearchPage";
 import { MarkdownPage } from "./pages/MarkdownPage";
@@ -33,6 +34,7 @@ export const AppRoutes = () => (
       <Route path="blog/:slug" element={<BlogDetailPage />} />
       <Route path="posts/:slug" element={<BlogDetailPage />} />
       <Route path="moments" element={<MomentsPage />} />
+      <Route path="anime" element={<AnimePage />} />
       <Route path="projects" element={<ProjectsPage />} />
       <Route path="friends" element={<FriendsPage />} />
       <Route path="about" element={<AboutPage />} />

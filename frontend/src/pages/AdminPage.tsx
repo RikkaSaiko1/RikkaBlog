@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AdminDashboard } from "../admin/AdminDashboard";
 import { AdminLayout, AdminSection, adminSections } from "../admin/AdminLayout";
 import { CommentManager, UserManager } from "../admin/ReviewManagers";
+import { AnimeManager } from "../admin/AnimeManager";
 import { FriendLinkManager } from "../admin/FriendLinkManager";
 import { MomentManager } from "../admin/MomentManager";
 import { NavigationManager } from "../admin/NavigationManager";
@@ -20,6 +21,7 @@ const subtitles: Record<AdminSection, string> = {
   navigation: "独立管理前台导航入口、链接和排序",
   posts: "创建、编辑和发布博客文章",
   moments: "管理日常瞬间，评论保持关闭",
+  anime: "维护追番记录：观看状态、集数与评分",
   projects: "维护项目列表和展示顺序",
   pages: "编辑关于等 Markdown 页面",
   friends: "管理友链站点和展示状态",
@@ -39,6 +41,8 @@ function renderSection(section: AdminSection) {
       return <PostManager />;
     case "moments":
       return <MomentManager />;
+    case "anime":
+      return <AnimeManager />;
     case "projects":
       return <ProjectManager />;
     case "pages":

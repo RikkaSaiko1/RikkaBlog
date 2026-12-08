@@ -69,6 +69,32 @@ export const CreateProjectSchema = z.object({
 
 export const UpdateProjectSchema = CreateProjectSchema.partial();
 
+// 追番记录：watched/total 可空（连载中未知总集数），ratingX10 为空表示未评分。
+// 用整数存十分制评分是刻意的：SQLite 没有 decimal，浮点会有 8.699999 之类的尾数。
+export const CreateAnimeSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  season: z.string().trim().max(40).nullable().optional(),
+  // Bangumi 原始播出日期，前台优先显示（比「2021 冬」信息更全）
+  airDate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "播出日期格式应为 YYYY-MM-DD")
+    .nullable()
+    .optional(),
+  status: z.enum(["watching", "completed", "paused", "planned", "dropped"]).default("planned"),
+  watched: z.number().int().min(0).max(9999).nullable().optional(),
+  total: z.number().int().min(0).max(9999).nullable().optional(),
+  ratingX10: z.number().int().min(0).max(100).nullable().optional(),
+  // Bangumi 全站均分 ×10，只读展示用
+  scoreX10: z.number().int().min(0).max(100).nullable().optional(),
+  note: z.string().trim().max(500).nullable().optional(),
+  cover: z.string().trim().max(1000).nullable().optional(),
+  bangumiId: z.number().int().positive().nullable().optional(),
+  sortOrder: z.number().int().min(0).max(9999).default(0),
+});
+
+export const UpdateAnimeSchema = CreateAnimeSchema.partial();
+
 export const CreatePageSchema = z.object({
   slug: z.string().trim().min(1).max(120),
   title: z.string().trim().min(1).max(160),
@@ -165,6 +191,10 @@ export const SiteConfigSchema = z.object({
     location: z.string().trim().max(120),
     apiKey: z.string().trim().max(4000),
     followVisitor: z.boolean(),
+  }),
+  bangumiConfig: z.object({
+    username: z.string().trim().max(120),
+    token: z.string().trim().max(4000),
   }),
 });
 

@@ -19,6 +19,7 @@
 import { alpha } from "@mui/material/styles";
 import type { TextFieldProps } from "@mui/material";
 import { useEffect, lazy, Suspense, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { adminApi } from "./adminApi";
 import { ModernLoader } from "../components/Loading";
 
@@ -72,10 +73,31 @@ export function StatusChip({ status }: { status: string }) {
     admin: "管理员",
     user: "用户",
     pending: "待审核",
+    // 追番状态
+    "在追": "在追",
+    "已看完": "已看完",
+    "搁置": "搁置",
+    "想看": "想看",
+    "抛弃": "抛弃",
   };
-  const muted = ["draft", "disabled", "hidden", "banned", "user"];
+  // 追番状态：在追=accent 红（与前台 /anime 角标一致）、已看完=teal 青、抛弃=紫（区别于在追的红）、搁置/想看=中性灰
+  const animeWatching = ["在追"];
+  const animeDropped = ["抛弃"];
+  const animeCompleted = ["已看完"];
+  const animeIdle = ["搁置", "想看"];
+  const muted = ["draft", "disabled", "hidden", "banned", "user", ...animeIdle];
   const warning = ["pending"];
-  const className = warning.includes(status) ? "status warn" : muted.includes(status) ? "status draft" : "status";
+  const className = animeWatching.includes(status)
+    ? "status anime-status-watching"
+    : animeDropped.includes(status)
+      ? "status anime-status-dropped"
+      : animeCompleted.includes(status)
+        ? "status anime-status-completed"
+        : warning.includes(status)
+          ? "status warn"
+          : muted.includes(status)
+            ? "status draft anime-status-idle"
+            : "status";
   return <span className={className}>{labels[status] ?? status}</span>;
 }
 
@@ -85,12 +107,16 @@ export function AdminToolbar({
   onRefresh,
   onCreate,
   createLabel = "新建",
+  extraActions,
 }: {
   search: string;
   onSearch: (value: string) => void;
   onRefresh?: () => void;
   onCreate?: () => void;
   createLabel?: string;
+  // 额外操作按钮，渲染在「刷新」左边。上传/同步这类工具栏级别的动作放这里，
+  // 免得每个管理器自己拼一套工具栏。
+  extraActions?: ReactNode;
 }) {
   return (
     <>
@@ -105,6 +131,7 @@ export function AdminToolbar({
           />
         </label>
         <div className="toolbar-group">
+          {extraActions}
           {onRefresh && (
             <button className="button ghost" type="button" onClick={onRefresh}>↻ 刷新</button>
           )}

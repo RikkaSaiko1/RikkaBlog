@@ -8,6 +8,7 @@ export type AdminSection =
   | "navigation"
   | "posts"
   | "moments"
+  | "anime"
   | "projects"
   | "pages"
   | "friends"
@@ -19,6 +20,7 @@ export const adminSections: Array<{ key: AdminSection; title: string; icon: stri
   { key: "navigation", title: "导航栏", icon: "≡" },
   { key: "posts", title: "文章", icon: "¶" },
   { key: "moments", title: "瞬间", icon: "◌" },
+  { key: "anime", title: "追番", icon: "▶" },
   { key: "projects", title: "项目", icon: "◇" },
   { key: "pages", title: "页面", icon: "□" },
   { key: "friends", title: "友链", icon: "∞" },

@@ -287,3 +287,41 @@ export const adminActivityLogs = sqliteTable(
   },
   (table) => [index("admin_activity_logs_created_at_idx").on(table.createdAt)],
 );
+
+// 追番记录：后台可增删改，前台 /anime 页按 status 分组展示。
+// watched/total 允许为空：连载中的番往往还不知道总集数。
+export const animeEntries = sqliteTable(
+  "anime_entries",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => createId()),
+    title: text("title").notNull(),
+    season: text("season"),
+    // Bangumi 原始播出日期（如 2021-01-09）。season 只保留「年 + 季」，
+    // 完整日期单独存一列，前台优先展示这个。
+    airDate: text("air_date"),
+    status: text("status", { enum: ["watching", "completed", "paused", "planned", "dropped"] })
+      .notNull()
+      .default("planned"),
+    watched: integer("watched"),
+    total: integer("total"),
+    // 评分用整数存「十分制的十倍」，避免 SQLite 没有 decimal 时浮点误差；
+    // null 表示没打分，和 0 分要区分开。
+    ratingX10: integer("rating_x10"),
+    // Bangumi 全站均分 ×10（62 = 6.2 分），只做展示，不参与回写。
+    scoreX10: integer("score_x10"),
+    note: text("note"),
+    cover: text("cover"),
+    // Bangumi 条目 ID：有值说明这条是从 bgm.tv 同步来的，前台会挂外链。
+    bangumiId: integer("bangumi_id"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(strftime('%s', 'now'))`),
+    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(strftime('%s', 'now'))`),
+  },
+  (table) => [index("anime_entries_status_sort_idx").on(table.status, table.sortOrder)],
+);

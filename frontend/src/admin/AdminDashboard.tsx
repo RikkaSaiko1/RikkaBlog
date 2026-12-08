@@ -17,6 +17,7 @@ const statConfig: Array<{
   { key: "friendLinks", label: "友链", icon: "∞", color: "#f5a7cf" },
   { key: "comments", label: "评论", icon: "⊙", color: "#8ca9ff" },
   { key: "users", label: "用户", icon: "♙", color: "#b8c2d8" },
+  { key: "anime", label: "追番", icon: "▶", color: "#8b5cf6" },
 ];
 
 const weekdayLabels = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -27,6 +28,7 @@ const activityMeta: Record<AdminActivityItem["type"], { label: string; icon: str
   moment: { label: "更新瞬间", icon: "◌" },
   friend: { label: "友链申请", icon: "∞" },
   delete: { label: "删除内容", icon: "×" },
+  anime: { label: "追番动态", icon: "▶" },
 };
 
 function relativeTime(iso: string) {
@@ -124,7 +126,7 @@ export function AdminDashboard() {
                 </div>
                 <strong>{(query.data?.[item.key] ?? 0).toLocaleString("zh-CN")}</strong>
                 <small>{item.label}总数</small>
-                <a href={`/admin#${item.key === "friendLinks" ? "friends" : item.key}`}>管理 {item.label} →</a>
+                <a href={`/admin#${item.key === "friendLinks" ? "friends" : item.key === "anime" ? "anime" : item.key}`}>管理 {item.label} →</a>
               </article>
             );
           })}

@@ -5,6 +5,7 @@ import * as schema from "../db/schema";
 import {
   comments,
   adminActivityLogs,
+  animeEntries,
   friendLinks,
   moments,
   navItems,
@@ -15,6 +16,7 @@ import {
   users,
 } from "../db/schema";
 import {
+  CreateAnimeSchema,
   CreateNavItemSchema,
   CreateFriendLinkSchema,
   CreateMomentSchema,
@@ -22,6 +24,7 @@ import {
   CreatePostSchema,
   CreateProjectSchema,
   ReorderNavItemsSchema,
+  UpdateAnimeSchema,
   UpdateCommentStatusSchema,
   UpdateFriendLinkSchema,
   UpdateMomentSchema,
@@ -38,6 +41,15 @@ import { adminMiddleware } from "../middleware/admin";
 import type { Bindings } from "../types";
 import { createDeletionActivityStatement, pruneDeletionActivityStatement } from "../services/adminActivity";
 import { getUsage } from "../services/cloudflare";
+import {
+  deleteBangumiCollection,
+  fetchBangumiSubject,
+  mapSubjectToAnime,
+  pushAnimeToBangumi,
+  searchBangumiSubjects,
+  type AnimeStatusValue,
+} from "../services/bangumi";
+import { syncAnimeFromBangumi } from "../services/animeSync";
 import { ensureSiteSettingsTable, getSiteConfig, SITE_CONFIG_KEY } from "./siteConfig";
 import { seedDefaultNavItems } from "./navigation";
 
@@ -78,7 +90,8 @@ function statColumns() {
 
 app.get("/stats", async (c) => {
   const db = c.get("db");
-  const [postCount, momentCount, projectCount, pageCount, friendLinkCount, commentCount, userCount] = await Promise.all([
+  await ensureAnimeTable(db);
+  const [postCount, momentCount, projectCount, pageCount, friendLinkCount, commentCount, userCount, animeCount] = await Promise.all([
     db.select(statColumns()).from(posts).get(),
     db.select(statColumns()).from(moments).get(),
     db.select(statColumns()).from(projects).get(),
@@ -86,6 +99,7 @@ app.get("/stats", async (c) => {
     db.select(statColumns()).from(friendLinks).get(),
     db.select(statColumns()).from(comments).get(),
     db.select(statColumns()).from(users).get(),
+    db.select(statColumns()).from(animeEntries).get(),
   ]);
   return c.json({
     posts: Number(postCount?.count ?? 0),
@@ -95,6 +109,7 @@ app.get("/stats", async (c) => {
     friendLinks: Number(friendLinkCount?.count ?? 0),
     comments: Number(commentCount?.count ?? 0),
     users: Number(userCount?.count ?? 0),
+    anime: Number(animeCount?.count ?? 0),
     trends: {
       posts: { recent: Number(postCount?.recent ?? 0), previous: Number(postCount?.previous ?? 0) },
       moments: { recent: Number(momentCount?.recent ?? 0), previous: Number(momentCount?.previous ?? 0) },
@@ -103,6 +118,7 @@ app.get("/stats", async (c) => {
       friendLinks: { recent: Number(friendLinkCount?.recent ?? 0), previous: Number(friendLinkCount?.previous ?? 0) },
       comments: { recent: Number(commentCount?.recent ?? 0), previous: Number(commentCount?.previous ?? 0) },
       users: { recent: Number(userCount?.recent ?? 0), previous: Number(userCount?.previous ?? 0) },
+      anime: { recent: Number(animeCount?.recent ?? 0), previous: Number(animeCount?.previous ?? 0) },
     },
   });
 });
@@ -138,7 +154,8 @@ app.get("/analytics", async (c) => {
 
 app.get("/activity", async (c) => {
   const db = c.get("db");
-  const [postRows, commentRows, momentRows, friendRows, deletionRows] = await Promise.all([
+  await ensureAnimeTable(db);
+  const [postRows, commentRows, momentRows, friendRows, deletionRows, animeRows] = await Promise.all([
     db
       .select({ title: posts.title, date: posts.publishedAt, createdAt: posts.createdAt })
       .from(posts)
@@ -168,6 +185,12 @@ app.get("/activity", async (c) => {
       .where(sql`created_at >= strftime('%s', 'now', '-30 days')`)
       .orderBy(desc(adminActivityLogs.createdAt))
       .limit(10),
+    // 追番动态：最近有变动的条目（同步/推送/手动编辑都会推进 updated_at）
+    db
+      .select({ title: animeEntries.title, status: animeEntries.status, watched: animeEntries.watched, date: animeEntries.updatedAt })
+      .from(animeEntries)
+      .orderBy(desc(animeEntries.updatedAt))
+      .limit(5),
   ]);
 
   const items = [
@@ -176,6 +199,11 @@ app.get("/activity", async (c) => {
     ...momentRows.map((row) => ({ type: "moment" as const, text: row.content.slice(0, 40), date: row.date ?? row.createdAt })),
     ...friendRows.map((row) => ({ type: "friend" as const, text: `${row.name} 的友链申请等待审核`, date: row.date })),
     ...deletionRows.map((row) => ({ type: "delete" as const, label: row.label, text: row.text, date: row.date })),
+    ...animeRows.map((row) => ({
+      type: "anime" as const,
+      text: row.status === "completed" ? `看完「${row.title}」` : row.watched ? `「${row.title}」看到第 ${row.watched} 集` : `更新「${row.title}」`,
+      date: row.date,
+    })),
   ]
     .filter((item) => item.date)
     .map((item) => ({ ...item, date: (item.date as Date).toISOString() }))
@@ -591,6 +619,327 @@ app.delete("/projects/:id", async (c) => {
     await db.delete(projects).where(eq(projects.id, id));
   }
   return c.json({ success: true });
+});
+
+// ===== 追番记录 =====
+// ratingX10 在接口层保持整数（十分制 ×10），由前端负责显示成 9.2 这种形式。
+// 表结构同样靠运行时创建（见 content.ts 的 ensureAnimeEntriesTable），
+// 这里复制一份 SQL 而不是 import：admin 路由与 content 路由互不依赖。
+async function ensureAnimeTable(db: DrizzleD1Database<typeof schema>) {
+  await db.run(
+    "CREATE TABLE IF NOT EXISTS anime_entries (id text PRIMARY KEY NOT NULL, title text NOT NULL, season text, air_date text, status text DEFAULT 'planned' NOT NULL, watched integer, total integer, rating_x10 integer, score_x10 integer, note text, cover text, bangumi_id integer, sort_order integer DEFAULT 0 NOT NULL, created_at integer DEFAULT (strftime('%s', 'now')) NOT NULL, updated_at integer DEFAULT (strftime('%s', 'now')) NOT NULL)",
+  );
+  await db.run("CREATE INDEX IF NOT EXISTS anime_entries_status_sort_idx ON anime_entries (status, sort_order)");
+  // 老库已经有 anime_entries 表（不带 bangumi_id 等列），CREATE TABLE IF NOT EXISTS 不会补列，单独 ALTER。
+  // 重复执行会报 duplicate column name，忽略即可。
+  for (const statement of [
+    "ALTER TABLE anime_entries ADD COLUMN bangumi_id integer",
+    "ALTER TABLE anime_entries ADD COLUMN air_date text",
+    "ALTER TABLE anime_entries ADD COLUMN score_x10 integer",
+  ]) {
+    try {
+      await db.run(statement);
+    } catch {
+      // 列已存在
+    }
+  }
+}
+
+app.get("/anime", async (c) => {
+  const db = c.get("db");
+  await ensureAnimeTable(db);
+  const rows = await db.select().from(animeEntries).orderBy(animeEntries.sortOrder, desc(animeEntries.updatedAt));
+  return c.json({
+    items: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() })),
+  });
+});
+
+app.post("/anime", async (c) => {
+  const db = c.get("db");
+  await ensureAnimeTable(db);
+  const parsed = CreateAnimeSchema.safeParse(await c.req.json());
+  if (!parsed.success) return c.json({ code: 400, message: "追番参数不合法" }, 400);
+  const [created] = await db
+    .insert(animeEntries)
+    .values({
+      title: parsed.data.title,
+      season: parsed.data.season ?? null,
+      airDate: parsed.data.airDate ?? null,
+      status: parsed.data.status,
+      watched: parsed.data.watched ?? null,
+      total: parsed.data.total ?? null,
+      ratingX10: parsed.data.ratingX10 ?? null,
+      scoreX10: parsed.data.scoreX10 ?? null,
+      note: parsed.data.note ?? null,
+      cover: parsed.data.cover ?? null,
+      bangumiId: parsed.data.bangumiId ?? null,
+      sortOrder: parsed.data.sortOrder,
+      updatedAt: new Date(),
+    })
+    .returning();
+  return c.json(created);
+});
+
+app.patch("/anime/:id", async (c) => {
+  const db = c.get("db");
+  await ensureAnimeTable(db);
+  const id = c.req.param("id");
+  const parsed = UpdateAnimeSchema.safeParse(await c.req.json());
+  if (!parsed.success) return c.json({ code: 400, message: "追番参数不合法" }, 400);
+  const existing = await db.select().from(animeEntries).where(eq(animeEntries.id, id)).get();
+  if (!existing) return c.json({ code: 404, message: "追番记录不存在" }, 404);
+  const [updated] = await db
+    .update(animeEntries)
+    .set({
+      title: parsed.data.title ?? existing.title,
+      season: parsed.data.season !== undefined ? parsed.data.season : existing.season,
+      airDate: parsed.data.airDate !== undefined ? parsed.data.airDate : existing.airDate,
+      status: parsed.data.status ?? existing.status,
+      watched: parsed.data.watched !== undefined ? parsed.data.watched : existing.watched,
+      total: parsed.data.total !== undefined ? parsed.data.total : existing.total,
+      ratingX10: parsed.data.ratingX10 !== undefined ? parsed.data.ratingX10 : existing.ratingX10,
+      scoreX10: parsed.data.scoreX10 !== undefined ? parsed.data.scoreX10 : existing.scoreX10,
+      note: parsed.data.note !== undefined ? parsed.data.note : existing.note,
+      cover: parsed.data.cover !== undefined ? parsed.data.cover : existing.cover,
+      bangumiId: parsed.data.bangumiId !== undefined ? parsed.data.bangumiId : existing.bangumiId,
+      sortOrder: parsed.data.sortOrder ?? existing.sortOrder,
+      updatedAt: new Date(),
+    })
+    .where(eq(animeEntries.id, id))
+    .returning();
+  return c.json(updated);
+});
+
+app.delete("/anime/:id", async (c) => {
+  const db = c.get("db");
+  await ensureAnimeTable(db);
+  const id = c.req.param("id");
+  const existing = await db.select().from(animeEntries).where(eq(animeEntries.id, id)).get();
+  if (!existing) {
+    await db.delete(animeEntries).where(eq(animeEntries.id, id));
+    return c.json({ success: true });
+  }
+
+  // 已关联 Bangumi 且配置了 token：同时取消 bgm.tv 上的收藏。
+  // 推送失败不阻断本地删除——bgm 收藏可手动清理，本地记录丢了才是麻烦。
+  let bgmCancelled = false;
+  const { token } = await resolveBangumiOptions(c);
+  if (existing.bangumiId !== null && token) {
+    try {
+      await deleteBangumiCollection(existing.bangumiId, token);
+      bgmCancelled = true;
+    } catch (error) {
+      // 404 = bgm 上本来就没有这条收藏，视为成功；其他错误保留本地删除
+      const message = error instanceof Error ? error.message : String(error);
+      if (/404|没有找到/i.test(message)) bgmCancelled = true;
+    }
+  }
+
+  await db.batch([
+    createDeletionActivityStatement(db, "删除追番", existing.title),
+    db.delete(animeEntries).where(eq(animeEntries.id, id)),
+    pruneDeletionActivityStatement(db),
+  ]);
+  return c.json({ success: true, bgmCancelled });
+});
+
+// ===== Bangumi 同步 =====
+// token 优先用后台配置，其次回落到 Worker Secret，方便不想把 token 写进数据库的人。
+async function resolveBangumiOptions(c: { env: Bindings; get: (key: "db") => DrizzleD1Database<typeof schema> }) {
+  const config = await getSiteConfig(c.get("db"));
+  const username = (config.bangumiConfig?.username ?? "").trim();
+  const token = (config.bangumiConfig?.token ?? "").trim() || (c.env.BANGUMI_TOKEN ?? "").trim();
+  return { username, token: token || null };
+}
+
+// 代理搜索：前端不能直连 api.bgm.tv（CORS + 必须带 UA）
+app.get("/anime/bangumi/search", async (c) => {
+  const keyword = (c.req.query("q") ?? "").trim();
+  if (!keyword) return c.json({ items: [] });
+  try {
+    const items = await searchBangumiSubjects(keyword, 10);
+    return c.json({
+      items: items.map((item) => ({
+        id: item.id,
+        name: item.name,
+        nameCn: item.name_cn ?? "",
+        airDate: item.date ?? "",
+        eps: typeof item.eps === "number" && item.eps > 0 ? item.eps : null,
+        platform: item.platform ?? "",
+        score: typeof item.rating?.score === "number" ? item.rating.score : null,
+        cover: item.images?.common ?? item.images?.medium ?? item.images?.small ?? null,
+      })),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Bangumi 搜索失败";
+    return c.json({ code: 502, message }, 502);
+  }
+});
+
+// 推送单条追番到 Bangumi（博客 → bgm.tv）。
+// 只推送状态、评分、感想和已看集数；标题/封面等元信息以 Bangumi 为准，不回写。
+app.post("/anime/:id/push", async (c) => {
+  const db = c.get("db");
+  await ensureAnimeTable(db);
+  const id = c.req.param("id");
+
+  const row = await db.select().from(animeEntries).where(eq(animeEntries.id, id)).get();
+  if (!row) return c.json({ code: 404, message: "追番记录不存在" }, 404);
+  if (typeof row.bangumiId !== "number" || row.bangumiId <= 0) {
+    return c.json({ code: 400, message: "该番剧没有关联 Bangumi 条目，无法推送" }, 400);
+  }
+
+  const { token } = await resolveBangumiOptions(c);
+  if (!token) {
+    return c.json({ code: 400, message: "请先在站点配置里填写 Bangumi Access Token" }, 400);
+  }
+
+  try {
+    const result = await pushAnimeToBangumi(
+      {
+        bangumiId: row.bangumiId,
+        status: row.status as AnimeStatusValue,
+        ratingX10: row.ratingX10,
+        note: row.note,
+        watched: row.watched,
+      },
+      token,
+    );
+    return c.json({ success: true, ...result });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "推送到 Bangumi 失败";
+    return c.json({ code: 502, message }, 502);
+  }
+});
+
+// 全量同步：按 bangumiId 对齐，已存在就更新进度，不存在就新建。
+// 只同步 bangumi 来的记录，手动录入的（bangumiId 为空）不会被删也不会被覆盖。
+// 注意：这条必须注册在 /anime/bangumi/:subjectId 之前，否则 "sync" 会被当成 subjectId。
+app.post("/anime/bangumi/sync", async (c) => {
+  const db = c.get("db");
+  await ensureAnimeTable(db);
+
+  const { username, token } = await resolveBangumiOptions(c);
+  if (!username) {
+    return c.json({ code: 400, message: "请先在站点配置里填写 Bangumi 用户名" }, 400);
+  }
+
+  try {
+    return c.json(await syncAnimeFromBangumi(db, { username, token }));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Bangumi 同步失败";
+    return c.json({ code: 502, message }, 502);
+  }
+});
+
+// 批量上传：把本地全部关联了 Bangumi 的追番推到 bgm.tv。
+// 串行执行——Bangumi 写接口有限流，并发容易撞 429；单条失败不中断，
+// 最后把失败明细一起返回，前端可以提示用户重试哪几条。
+// 同样必须注册在 /anime/bangumi/:subjectId 之前，否则 "push-all" 会被当成 subjectId。
+app.post("/anime/bangumi/push-all", async (c) => {
+  const db = c.get("db");
+  await ensureAnimeTable(db);
+
+  const { token } = await resolveBangumiOptions(c);
+  if (!token) {
+    return c.json({ code: 400, message: "请先在站点配置里填写 Bangumi Access Token" }, 400);
+  }
+
+  const rows = await db.select().from(animeEntries);
+  const targets = rows.filter((row) => typeof row.bangumiId === "number" && row.bangumiId > 0);
+
+  let pushed = 0;
+  let failed = 0;
+  const errors: Array<{ title: string; bangumiId: number; message: string }> = [];
+
+  for (const row of targets) {
+    const bangumiId = row.bangumiId as number;
+    try {
+      await pushAnimeToBangumi(
+        {
+          bangumiId,
+          status: row.status as AnimeStatusValue,
+          ratingX10: row.ratingX10,
+          note: row.note,
+          watched: row.watched,
+        },
+        token,
+      );
+      pushed += 1;
+    } catch (error) {
+      failed += 1;
+      errors.push({
+        title: row.title,
+        bangumiId,
+        message: error instanceof Error ? error.message : "推送失败",
+      });
+    }
+  }
+
+  return c.json({
+    pushed,
+    skipped: rows.length - targets.length,
+    failed,
+    total: targets.length,
+    errors,
+  });
+});
+
+// 按 Bangumi ID 导入单条（或给已有记录补元信息）
+app.post("/anime/bangumi/:subjectId", async (c) => {
+  const db = c.get("db");
+  await ensureAnimeTable(db);
+  const subjectId = Number(c.req.param("subjectId"));
+  if (!Number.isInteger(subjectId) || subjectId <= 0) {
+    return c.json({ code: 400, message: "Bangumi ID 不合法" }, 400);
+  }
+
+  const { token } = await resolveBangumiOptions(c);
+  let draft;
+  try {
+    draft = mapSubjectToAnime(await fetchBangumiSubject(subjectId, { token }));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Bangumi 条目获取失败";
+    return c.json({ code: 502, message }, 502);
+  }
+  if (!draft) return c.json({ code: 404, message: "Bangumi 条目信息不完整" }, 404);
+
+  const existing = await db.select().from(animeEntries).where(eq(animeEntries.bangumiId, draft.bangumiId)).get();
+  if (existing) {
+    const [updated] = await db
+      .update(animeEntries)
+      .set({
+        title: draft.title,
+        season: draft.season ?? existing.season,
+        airDate: draft.airDate ?? existing.airDate,
+        total: draft.total ?? existing.total,
+        scoreX10: draft.scoreX10 ?? existing.scoreX10,
+        cover: draft.cover ?? existing.cover,
+        updatedAt: new Date(),
+      })
+      .where(eq(animeEntries.id, existing.id))
+      .returning();
+    return c.json({ item: updated, created: false });
+  }
+
+  const [created] = await db
+    .insert(animeEntries)
+    .values({
+      title: draft.title,
+      season: draft.season,
+      airDate: draft.airDate,
+      status: draft.status,
+      watched: draft.watched,
+      total: draft.total,
+      ratingX10: draft.ratingX10,
+      scoreX10: draft.scoreX10,
+      note: draft.note,
+      cover: draft.cover,
+      bangumiId: draft.bangumiId,
+      updatedAt: new Date(),
+    })
+    .returning();
+  return c.json({ item: created, created: true });
 });
 
 app.get("/pages", async (c) => {

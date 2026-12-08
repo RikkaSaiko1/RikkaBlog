@@ -3,7 +3,7 @@ import { SiteConfig } from "../config/siteConfig";
 
 export type Status = "draft" | "published";
 
-export type AdminStatKey = "posts" | "moments" | "projects" | "pages" | "friendLinks" | "comments" | "users";
+export type AdminStatKey = "posts" | "moments" | "projects" | "pages" | "friendLinks" | "comments" | "users" | "anime";
 
 export type AdminStats = Record<AdminStatKey, number> & {
   trends: Record<AdminStatKey, { recent: number; previous: number }>;
@@ -15,7 +15,7 @@ export type AdminAnalytics = {
 };
 
 export type AdminActivityItem = {
-  type: "post" | "comment" | "moment" | "friend" | "delete";
+  type: "post" | "comment" | "moment" | "friend" | "delete" | "anime";
   label?: string;
   text: string;
   date: string;
@@ -122,6 +122,80 @@ export type AdminProject = {
   sortOrder: number;
   status: Status;
   updatedAt: string;
+};
+
+export type AnimeStatusValue = "watching" | "completed" | "paused" | "planned" | "dropped";
+
+export type AdminAnime = {
+  id: string;
+  title: string;
+  season: string | null;
+  // Bangumi 原始播出日期（YYYY-MM-DD），前台优先显示
+  airDate: string | null;
+  status: AnimeStatusValue;
+  watched: number | null;
+  total: number | null;
+  // 十分制 ×10 的整数（92 = 9.2 分）；null 表示未评分
+  ratingX10: number | null;
+  // Bangumi 全站均分 ×10（62 = 6.2 分）；只做展示
+  scoreX10: number | null;
+  note: string | null;
+  cover: string | null;
+  // Bangumi 条目 ID；有值说明这条是从 bgm.tv 同步来的
+  bangumiId: number | null;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+// 新建/编辑番剧时提交的字段。scoreX10 是 Bangumi 全站均分，
+// 由同步或导入写入，手动编辑表单不改它，所以这里可选。
+export type AnimePayload = Omit<AdminAnime, "id" | "createdAt" | "updatedAt" | "scoreX10"> & {
+  scoreX10?: number | null;
+};
+
+export type AdminBangumiSearchItem = {
+  id: number;
+  name: string;
+  nameCn: string;
+  airDate: string;
+  // 总集数（Bangumi 未收录时为 null）
+  eps: number | null;
+  // TV / WEB / OVA 等
+  platform: string;
+  // Bangumi 全站均分，仅用于挑选时参考
+  score: number | null;
+  cover: string | null;
+};
+
+export type AdminBangumiSyncResult = {
+  created: number;
+  updated: number;
+  total: number;
+  removed: number;
+};
+
+export type AdminBangumiPushResult = {
+  success: boolean;
+  bangumiId: number;
+  collection: {
+    type?: number;
+    rate?: number;
+    comment?: string;
+  };
+  // 本次对齐到 Bangumi 的已看集数，0 表示没动进度
+  episodes: number;
+};
+
+export type AdminBangumiPushAllResult = {
+  // 成功推送到 bgm.tv 的条数
+  pushed: number;
+  // 本地有记录但没关联 Bangumi 条目，直接跳过
+  skipped: number;
+  failed: number;
+  // 本次尝试推送的总条数（= pushed + failed）
+  total: number;
+  errors: Array<{ title: string; bangumiId: number; message: string }>;
 };
 
 export type AdminPageItem = {
@@ -264,6 +338,20 @@ export const adminApi = {
   createProject: (body: Omit<AdminProject, "id" | "updatedAt">) => request<AdminProject>("/api/admin/projects", json("POST", body)),
   updateProject: (id: string, body: Partial<Omit<AdminProject, "id" | "updatedAt">>) => request<AdminProject>(`/api/admin/projects/${id}`, json("PATCH", body)),
   deleteProject: (id: string) => request<{ success: true }>(`/api/admin/projects/${id}`, { method: "DELETE" }),
+  anime: () => request<ListResponse<AdminAnime>>("/api/admin/anime"),
+  createAnime: (body: AnimePayload) => request<AdminAnime>("/api/admin/anime", json("POST", body)),
+  updateAnime: (id: string, body: Partial<AnimePayload>) =>
+    request<AdminAnime>(`/api/admin/anime/${id}`, json("PATCH", body)),
+  deleteAnime: (id: string) => request<{ success: true; bgmCancelled: boolean }>(`/api/admin/anime/${id}`, { method: "DELETE" }),
+  searchBangumi: (q: string) =>
+    request<{ items: AdminBangumiSearchItem[] }>(`/api/admin/anime/bangumi/search?q=${encodeURIComponent(q)}`),
+  importBangumi: (subjectId: number) =>
+    request<{ item: AdminAnime; created: boolean }>(`/api/admin/anime/bangumi/${subjectId}`, { method: "POST" }),
+  syncBangumi: () => request<AdminBangumiSyncResult>("/api/admin/anime/bangumi/sync", { method: "POST" }),
+  pushAllAnimeToBangumi: () =>
+    request<AdminBangumiPushAllResult>("/api/admin/anime/bangumi/push-all", { method: "POST" }),
+  pushAnimeToBangumi: (id: string) =>
+    request<AdminBangumiPushResult>(`/api/admin/anime/${id}/push`, { method: "POST" }),
   pages: () => request<ListResponse<AdminPageItem>>("/api/admin/pages"),
   createPage: (body: Omit<AdminPageItem, "id" | "updatedAt">) => request<AdminPageItem>("/api/admin/pages", json("POST", body)),
   updatePage: (id: string, body: Partial<Omit<AdminPageItem, "id" | "updatedAt">>) => request<AdminPageItem>(`/api/admin/pages/${id}`, json("PATCH", body)),

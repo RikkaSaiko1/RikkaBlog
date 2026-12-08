@@ -197,6 +197,7 @@ export const contentApi = {
   activity: () => getJson<ActivityItem[]>("/api/activity"),
   page: (slug: string) => getJson<{ title: string; slug: string; contentMd: string }>(`/api/pages/${slug}`),
   projects: () => getJson<ProjectItem[]>("/api/projects"),
+  anime: () => getJson<import("../config/animeList").AnimeEntry[]>("/api/anime"),
   friendLinks: () => getJson<FriendLinkItem[]>("/api/friend-links"),
   navigation: () => getJson<NavItem[]>("/api/navigation"),
   weather: (location: string) =>

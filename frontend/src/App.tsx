@@ -24,6 +24,7 @@ const prototypeNavigation = [
   ["/", "首页"],
   ["/blog", "文章"],
   ["/moments", "瞬间"],
+  ["/anime", "追番"],
   ["/projects", "项目"],
   ["/friends", "友链"],
   ["/about", "关于"],

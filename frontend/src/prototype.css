@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   color-scheme: light;
   --paper: #f3efe5;
   --paper-2: #e9e2d3;
@@ -1365,6 +1365,17 @@ kbd { padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; color
 .status-grid .status { justify-self: start; }
 .status-grid + .status { margin-top: 4px; }
 .status.warn { background: var(--accent-soft); color: var(--accent); }
+/* 追番状态徽章配色：与前台 /anime 卡片右下角状态角标（.anime-tile-status）一致——
+   在追=accent 红、已看完=teal 青、搁置/想看=中性灰。全部走主题变量，亮暗主题下都可读。 */
+.status.anime-status-watching { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
+.status.anime-status-completed { background: color-mix(in srgb, var(--teal) 22%, transparent); color: var(--teal); }
+/* 抛弃=紫：与在追的 accent 红区分开，紫直接给定值（主题里没有紫色变量），亮暗主题下都可读 */
+.status.anime-status-dropped { background: rgb(139 92 246 / 18%); color: #8b5cf6; }
+[data-theme="light"] .status.anime-status-dropped { background: rgb(124 58 237 / 12%); color: #6d28d9; }
+.status.anime-status-watching,
+.status.anime-status-completed,
+.status.anime-status-idle { border: 1px solid color-mix(in srgb, currentColor 24%, transparent); }
+.status.anime-status-idle { background: var(--paper-2); color: var(--muted); }
 
 .admin-mode .comment-report-target {
   display: grid;
@@ -2620,6 +2631,7 @@ body::before {
   }
 }
 
+
 @media (prefers-reduced-motion: reduce) {
   .weather-card-spinner {
     animation-duration: 3s;
@@ -3858,6 +3870,11 @@ body::before {
 [data-theme="light"] .field .MuiMenuItem-root.Mui-selected.Mui-focusVisible,
 [data-theme="light"] .field .MuiMenuItem-root:hover { background: rgb(124 136 255 / 8%); }
 .field-help { color: #667593; font-size: 9px; line-height: 1.5; }
+/* Bangumi Token 获取入口：跨满整行，链接用主题强调色，避免混在灰色帮助文案里看不见 */
+.bangumi-token-hint { grid-column: 1 / -1; }
+.bangumi-token-hint a { color: #8b96ff; font-weight: 700; text-decoration: none; }
+.bangumi-token-hint a:hover { text-decoration: underline; }
+[data-theme="light"] .bangumi-token-hint a { color: #5a67f0; }
 
 /* 模型选择：▾ 按钮内嵌在输入框右侧，下拉面板固定在输入框正下方（fixed 定位逃出卡片裁剪），限高滚动。
    面板与选项视觉对齐 .field select：同边框、同圆角、同文字颜色字号 */
@@ -5324,4 +5341,336 @@ body::before {
   border-color: var(--admin-border);
   background: var(--admin-panel-strong);
   color: var(--admin-text);
+}
+
+/* ===== 追番页（/anime） ===== */
+
+/* 筛选条：与 .primary-nav 同款胶囊，沿用玻璃质感但更轻 */
+.anime-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 24px;
+}
+
+.anime-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.anime-filter:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.anime-filter.is-active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* 计数用等宽数字，切换筛选时按钮宽度不跳动 */
+.anime-filter-count {
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+/* 卡片网格：自适应列宽，窄屏自动落到 1 列 */
+.anime-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 18px;
+}
+
+/* 首屏占位：照着真实卡片的骨架铺 6 张，比整页只转一个圈更接近最终布局，
+   数据到位后不会有明显的跳动 */
+.anime-skeleton {
+  display: flex;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--glass-border);
+  border-radius: 18px;
+  background: var(--glass);
+}
+
+.anime-skeleton-cover {
+  width: 84px;
+  flex: none;
+  aspect-ratio: 3 / 4;
+  border-radius: 10px;
+  background: var(--control-hover);
+}
+
+.anime-skeleton-body {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 10px;
+  align-content: start;
+}
+
+.anime-skeleton-line {
+  display: block;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--control-hover);
+}
+
+.anime-skeleton-line.is-title {
+  width: 78%;
+  height: 14px;
+}
+
+.anime-skeleton-line.is-meta {
+  width: 40%;
+}
+
+.anime-skeleton-line.is-bar {
+  width: 100%;
+  height: 4px;
+  margin-top: 6px;
+}
+
+@keyframes anime-skeleton-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* 呼吸感只做 opacity，交给合成器，不触发重排 */
+@media (prefers-reduced-motion: no-preference) {
+  .anime-skeleton-cover,
+  .anime-skeleton-line {
+    animation: anime-skeleton-pulse 1.4s ease-in-out infinite;
+  }
+}
+
+.anime-tile {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  padding: 14px;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  border-radius: 18px;
+  background:
+    linear-gradient(145deg, rgb(255 255 255 / 9%), transparent 52%),
+    var(--glass);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+  backdrop-filter: blur(20px) saturate(150%);
+  transition:
+    transform 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.anime-tile:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-2px);
+}
+
+@keyframes anime-tile-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+
+/* 卡片逐个淡入上移。错峰延迟由 React 内联写进 animation-delay（封顶 360ms，
+   免得数据多时最后一张要等很久）；只动 opacity/translate，走合成器。 */
+@media (prefers-reduced-motion: no-preference) {
+  .anime-tile {
+    animation: anime-tile-in 0.32s ease-out both;
+  }
+}
+
+/* 封面：3:4 竖版，和番剧海报比例一致 */
+.anime-tile-cover {
+  position: relative;
+  width: 84px;
+  flex: none;
+  overflow: hidden;
+  aspect-ratio: 3 / 4;
+  border-radius: 10px;
+  background: var(--control-hover);
+}
+
+.anime-tile-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 无封面时用首字 + 按标题哈希的色相，同一部番颜色固定 */
+.anime-tile-cover-fallback {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  color: rgb(255 255 255 / 92%);
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 700;
+  background: hsl(var(--anime-hue, 210) 52% 52%);
+}
+
+/* 状态角标压在整张卡片右下角，比放在标题行更省空间 */
+.anime-tile-status {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  padding: 2px 7px;
+  color: #fff;
+  font-size: 10px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 52%);
+  backdrop-filter: blur(6px);
+}
+
+.anime-tile.is-watching .anime-tile-status {
+  background: color-mix(in srgb, var(--accent) 78%, transparent);
+}
+
+.anime-tile.is-completed .anime-tile-status {
+  background: color-mix(in srgb, var(--teal) 78%, transparent);
+}
+
+/* 抛弃=紫：与在追的 accent 红、已看完的 teal 青区分开 */
+.anime-tile.is-dropped .anime-tile-status {
+  background: color-mix(in srgb, #8b5cf6 78%, transparent);
+}
+
+.anime-tile-body {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  align-content: start;
+}
+
+.anime-tile-title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  /* 标题最多两行，超出省略，避免长名把卡片撑高 */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.anime-tile-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.anime-tile-rating {
+  color: var(--yellow);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bangumi 全站均分：与「我的评分」同排但压低对比度，避免混淆 */
+.anime-tile-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--control-track);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.anime-tile-score::before {
+  content: "BGM";
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  opacity: 0.72;
+}
+
+.anime-tile-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.anime-tile-progress-track {
+  position: relative;
+  height: 4px;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--control-track);
+}
+
+.anime-tile-progress-bar {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.anime-tile.is-completed .anime-tile-progress-bar {
+  background: var(--teal);
+}
+
+.anime-tile-progress-text {
+  flex: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.anime-tile-note {
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+@media (max-width: 640px) {
+  .anime-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .anime-tile-cover {
+    width: 72px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anime-tile {
+    transition: none;
+  }
+
+  .anime-tile:hover {
+    transform: none;
+  }
 }

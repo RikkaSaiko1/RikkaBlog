@@ -376,6 +376,37 @@ export function SiteConfigManager() {
           </Field>
         </Section>
 
+        <Section index="09" title="Bangumi 追番同步" description="填写 bgm.tv 用户名后，后台「追番」可一键同步收藏；Token 只有隐私收藏才需要。">
+          <Field label="Bangumi 用户名" help="bgm.tv 个人主页 URL 里的那段 ID，例如 https://bgm.tv/user/rikka 里的 rikka。">
+            <input
+              name="bangumi-username"
+              value={form.bangumiConfig.username}
+              onChange={(e) => update("bangumiConfig", { ...form.bangumiConfig, username: e.target.value })}
+              placeholder="rikka"
+            />
+          </Field>
+          <Field
+            label="Access Token"
+            full
+            help="选填。仅用于读取隐私收藏，不会返回给访客。留空时使用 Cloudflare Worker Secret：BANGUMI_TOKEN。"
+          >
+            <input
+              type="password"
+              name="bangumi-token"
+              autoComplete="new-password"
+              value={form.bangumiConfig.token}
+              onChange={(e) => update("bangumiConfig", { ...form.bangumiConfig, token: e.target.value })}
+              placeholder="输入 Bangumi Access Token"
+            />
+          </Field>
+          <div className="field-help bangumi-token-hint">
+            <a href="https://next.bgm.tv/demo/access-token" target="_blank" rel="noreferrer">
+              → 打开 Bangumi 授权页获取 Access Token
+            </a>
+            <span>：先用要同步的账号登录 bgm.tv，页面会直接显示 token，复制后粘贴到上方输入框。</span>
+          </div>
+        </Section>
+
       </form>
     </>
   );

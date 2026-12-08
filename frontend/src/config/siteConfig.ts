@@ -52,6 +52,10 @@
     apiKey: string;
     followVisitor: boolean;
   };
+  bangumiConfig: {
+    username: string;
+    token: string;
+  };
 };
 
 export const defaultAiSystemPrompt = `你是 RikkaBlog 的中文博客写作助手，帮助站长构思、撰写和编辑文章。
@@ -133,6 +137,10 @@ export const defaultSiteConfig: SiteConfig = {
     apiKey: "",
     followVisitor: true,
   },
+  bangumiConfig: {
+    username: "",
+    token: "",
+  },
 };
 
 export const siteConfig = defaultSiteConfig;
@@ -146,6 +154,7 @@ export function normalizeSiteConfig(value: unknown): SiteConfig {
   const savedSystemPrompt = (aiConfig as { systemPrompt?: unknown }).systemPrompt;
   const musicConfig = source.musicConfig && typeof source.musicConfig === "object" ? source.musicConfig : {};
   const weatherConfig = source.weatherConfig && typeof source.weatherConfig === "object" ? source.weatherConfig : {};
+  const bangumiConfig = source.bangumiConfig && typeof source.bangumiConfig === "object" ? source.bangumiConfig : {};
 
   return {
     ...defaultSiteConfig,
@@ -190,6 +199,10 @@ export function normalizeSiteConfig(value: unknown): SiteConfig {
       ...defaultSiteConfig.weatherConfig,
       ...(weatherConfig as Partial<SiteConfig['weatherConfig']> ?? {}),
     },
+    bangumiConfig: {
+      ...defaultSiteConfig.bangumiConfig,
+      ...(bangumiConfig as Partial<SiteConfig['bangumiConfig']> ?? {}),
+    },
   };
 }
 
@@ -203,6 +216,10 @@ export function toPublicSiteConfig(config: SiteConfig): SiteConfig {
     weatherConfig: {
       ...config.weatherConfig,
       apiKey: "",
+    },
+    bangumiConfig: {
+      ...config.bangumiConfig,
+      token: "",
     },
   };
 }

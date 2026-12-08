@@ -1,10 +1,13 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
+import type { Context } from "hono";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import * as schema from "../db/schema";
-import { friendLinks, moments, pageViews, pages, posts, projects } from "../db/schema";
+import { animeEntries, friendLinks, moments, pageViews, pages, posts, projects } from "../db/schema";
 import type { Bindings } from "../types";
 import { ApplyFriendLinkSchema } from "../../common/validators/admin.schema";
+import { syncAnimeFromBangumi } from "../services/animeSync";
+import { ensureSiteSettingsTable, getSiteConfig } from "./siteConfig";
 
 type Variables = {
   db: DrizzleD1Database<typeof schema>;
@@ -82,6 +85,91 @@ app.get("/projects", async (c) => {
     rows.map((row) => ({
       ...row,
       tags: safeJson<string[]>(row.tags, []),
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    })),
+  );
+});
+
+// 追番表与 nav_items / page_views 一样走「首次访问时建表」：
+// 线上实际是靠这些 ensure*Table 建表的（d1_migrations 只记了 0000），
+// 所以新表必须自建，光写迁移文件不会生效。
+async function ensureAnimeEntriesTable(db: DrizzleD1Database<typeof schema>) {
+  await db.run(
+    "CREATE TABLE IF NOT EXISTS anime_entries (id text PRIMARY KEY NOT NULL, title text NOT NULL, season text, air_date text, status text DEFAULT 'planned' NOT NULL, watched integer, total integer, rating_x10 integer, score_x10 integer, note text, cover text, bangumi_id integer, sort_order integer DEFAULT 0 NOT NULL, created_at integer DEFAULT (strftime('%s', 'now')) NOT NULL, updated_at integer DEFAULT (strftime('%s', 'now')) NOT NULL)",
+  );
+  await db.run("CREATE INDEX IF NOT EXISTS anime_entries_status_sort_idx ON anime_entries (status, sort_order)");
+  // 与 admin.ts 同理：老表补新列，重复执行报 duplicate column name 时忽略。
+  for (const statement of [
+    "ALTER TABLE anime_entries ADD COLUMN bangumi_id integer",
+    "ALTER TABLE anime_entries ADD COLUMN air_date text",
+    "ALTER TABLE anime_entries ADD COLUMN score_x10 integer",
+  ]) {
+    try {
+      await db.run(statement);
+    } catch {
+      // 列已存在
+    }
+  }
+}
+
+// 追番：前台 /anime 直接读这张表，后台增删改后立即生效。
+// 不按 status 过滤——「想看 / 搁置」也要能在前台筛选里看到。
+//
+// 数据陈旧时先用现有数据立即响应，再在后台从 Bangumi 拉一次并回写，
+// 这样用户改完 bgm 收藏刷新页面就能看到，又不用为每次访问付 1.7s+ 的同步延迟。
+const ANIME_STALE_MS = 2 * 60 * 1000;
+// Worker 实例级的节流：同一实例内两次后台同步至少间隔这么久，避免刷新风暴打到 bgm 限流
+const ANIME_SYNC_THROTTLE_MS = 60 * 1000;
+let lastAnimeSyncAt = 0;
+
+function runInBackground(c: Context<{ Bindings: Bindings; Variables: Variables }>, task: () => Promise<unknown>) {
+  try {
+    const ctx = c.executionCtx;
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(task());
+      return;
+    }
+  } catch {
+    // 没有 ExecutionContext（如单测直接调用）时退化成 fire-and-forget
+  }
+  void task();
+}
+
+function isAnimeStale(rows: { updatedAt: Date }[]) {
+  if (rows.length === 0) return true;
+  const newest = rows.reduce((max, row) => (row.updatedAt.getTime() > max ? row.updatedAt.getTime() : max), 0);
+  return Date.now() - newest > ANIME_STALE_MS;
+}
+
+function scheduleAnimeSync(c: Context<{ Bindings: Bindings; Variables: Variables }>) {
+  const now = Date.now();
+  if (now - lastAnimeSyncAt < ANIME_SYNC_THROTTLE_MS) return;
+  lastAnimeSyncAt = now;
+  runInBackground(c, async () => {
+    try {
+      const db = c.get("db");
+      await ensureSiteSettingsTable(db);
+      const config = await getSiteConfig(db);
+      const username = (config.bangumiConfig?.username ?? "").trim();
+      if (!username) return;
+      const token = (config.bangumiConfig?.token ?? "").trim() || (c.env.BANGUMI_TOKEN ?? "").trim() || null;
+      await syncAnimeFromBangumi(db, { username, token });
+    } catch (error) {
+      // 后台刷新失败不影响前台响应，下次访问会再试
+      console.warn("anime background sync failed:", error instanceof Error ? error.message : error);
+    }
+  });
+}
+
+app.get("/anime", async (c) => {
+  const db = c.get("db");
+  await ensureAnimeEntriesTable(db);
+  const rows = await db.select().from(animeEntries).orderBy(animeEntries.sortOrder, desc(animeEntries.createdAt));
+  if (isAnimeStale(rows)) scheduleAnimeSync(c);
+  return c.json(
+    rows.map((row) => ({
+      ...row,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     })),
