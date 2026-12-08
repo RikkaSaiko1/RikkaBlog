@@ -42,6 +42,9 @@
     src: string;
     playlistId: string;
     loop: boolean;
+    // 音乐源："r2" = 自建 R2 音乐库（不受网易云区域版权限制）
+    //        "netease" = 网易云歌单（CF 出口常被风控返回 -462，仅作备选）
+    source: "r2" | "netease";
   };
   weatherConfig: {
     enabled: boolean;
@@ -122,6 +125,7 @@ export const defaultSiteConfig: SiteConfig = {
     src: "/audio/rikka-theme.mp3",
     playlistId: "974805945",
     loop: true,
+    source: "r2",
   },
   weatherConfig: {
     enabled: true,
@@ -179,6 +183,8 @@ export function normalizeSiteConfig(value: unknown): SiteConfig {
     musicConfig: {
       ...defaultSiteConfig.musicConfig,
       ...(musicConfig as Partial<SiteConfig['musicConfig']> ?? {}),
+      // 只接受两个已知值，其余（含历史数据里缺失的字段）一律退回默认的 r2
+      source: (musicConfig as { source?: unknown }).source === "netease" ? "netease" : "r2",
     },
     weatherConfig: {
       ...defaultSiteConfig.weatherConfig,

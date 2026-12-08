@@ -1917,14 +1917,22 @@ body::before {
 .music-player-list {
   position: absolute;
   z-index: 5;
-  inset: 0;
   display: flex;
   flex-direction: column;
-  padding: 18px 20px 20px;
+  padding: 16px 18px 16px;
   overflow: hidden;
   border: 1px solid var(--glass-border);
   border-radius: 28px;
   background: var(--control);
+  /* 面板尺寸由 JS 写入 --list-max-height（见 MusicPlayer.tsx）：卡片在首屏中的
+     位置因视口高度/内容多少而变，CSS 里算不出「卡片上沿到视口底部」的距离。
+     向下延伸而不是向上：卡片在首屏下半部分，向上长会盖住 weather-card 和标题区；
+     向下只吃卡片下方的原本空白，不侵占任何已有内容。 */
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: auto;
+  height: max(100%, var(--list-max-height, 100%));
   /* 展开/收起用 clip-path 自上而下裁切来「从卡片原位伸出/缩回」。
      不用 scaleY：非等比缩放会把 1px 边框和 28px 圆角一起压扁，右上角会抖动。
      裁切只改可见区域，边框与圆角保持原样。
@@ -2015,6 +2023,53 @@ body::before {
   scrollbar-color: color-mix(in srgb, var(--accent) 45%, transparent) transparent;
 }
 
+/* 搜索行：R2 音乐库有 150 首，没有搜索就只能一页页滚。
+   用实色底而不是半透明——玻璃祖先内的半透明会让 backdrop-filter 重算快照。 */
+.music-player-list-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+
+.music-player-list-search input {
+  min-width: 0;
+  flex: 1;
+  padding: 6px 10px;
+  color: var(--ink);
+  font-size: 12px;
+  background: var(--control);
+  border: 1px solid var(--glass-border);
+  border-radius: 9px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.music-player-list-search input::placeholder {
+  color: var(--muted);
+}
+
+.music-player-list-search input:focus {
+  border-color: var(--accent);
+}
+
+/* 计数：只显示「匹配数/总数」，让用户知道筛选掉了多少 */
+.music-player-list-count {
+  flex: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.music-player-list-empty {
+  padding: 18px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
 /* 滚动条两侧留一点空隙，避免紧贴列表面板内边 */
 .music-player-list-items::-webkit-scrollbar {
   width: 6px;
@@ -2033,12 +2088,30 @@ body::before {
   background: color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
+/* 列表缩略图：28px 足够辨认，再大就会把行高撑开、150 首滚得更累。
+   背景色兜住「图片还在加载」的空窗，避免行高随加载状态跳动。 */
+.music-player-list-thumb {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  overflow: hidden;
+  background: var(--control-hover);
+  border-radius: 6px;
+}
+
+.music-player-list-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .music-player-list-item {
   display: flex;
   width: 100%;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 6px 10px;
   color: var(--ink);
   font-size: 13px;
   text-align: left;

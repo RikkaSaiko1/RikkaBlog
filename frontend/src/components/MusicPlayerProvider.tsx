@@ -1,8 +1,10 @@
 ﻿import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { NeteasePlaylist } from "../services/content";
 import { contentApi } from "../services/content";
 import { useSiteConfig } from "../context/SiteConfigProvider";
+import { r2Tracks } from "../config/r2MusicLibrary";
 import { MusicPlayerContext } from "./musicPlayerContext";
 
 const DEFAULT_VOLUME = 0.1;
@@ -46,16 +48,27 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const retryAfterRefreshRef = useRef(false);
   const refreshNoticeRef = useRef("");
   const playbackIntentRef = useRef(false);
+  // R2 模式下连续加载失败的次数，用来避免「整库都坏」时无限切歌
+  const r2FailureStreakRef = useRef(0);
 
   const playlistId = config.playlistId.trim();
-  const playlistQuery = useQuery({
+  // R2 音乐库优先：网易云在 Cloudflare 出口被风控（-462）且大量曲目受区域版权限制，
+  // 自建桶没有这两个问题。歌单 id 只在 source=netease 时才请求，避免无谓的外呼。
+  const useR2 = config.source !== "netease" && r2Tracks.length > 0;
+  const playlistQuery = useQuery<NeteasePlaylist>({
     queryKey: ["netease-playlist", playlistId],
     queryFn: () => contentApi.neteasePlaylist(playlistId),
-    enabled: !isAdminRoute && playlistId.length > 0,
+    enabled: !useR2 && !isAdminRoute && playlistId.length > 0,
     staleTime: 10 * 60 * 1000,
     retry: false,
   });
-  const tracks = playlistQuery.data?.tracks ?? [];
+  // R2 库是本地静态清单，包装成和网易云同形状，下游播放逻辑无需分支
+  const r2Library: NeteasePlaylist | null =
+    useR2 && r2Tracks.length > 0
+      ? { id: "r2", name: "R2 音乐库", trackCount: r2Tracks.length, tracks: r2Tracks }
+      : null;
+  const library = r2Library ?? playlistQuery.data;
+  const tracks = library?.tracks ?? [];
   const playlistMode = tracks.length > 0;
   const track = tracks[index];
   const src = playlistMode ? track.url : config.src;
@@ -184,10 +197,10 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     playlistMode,
     track,
     error,
-    playlistError: playlistQuery.isError,
+    playlistError: !useR2 && playlistQuery.isError,
     playlistDegraded: playlistQuery.data?.degraded ?? false,
     playlistDegradedReason: playlistQuery.data?.degradedReason ?? "",
-    playlistName: playlistQuery.data?.name ?? "",
+    playlistName: library?.name ?? "",
     listOpen: false,
     listClosing: false,
     closeList: () => undefined,
@@ -202,6 +215,10 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         preload="metadata"
         loop={config.loop && !playlistMode}
         onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || 0)}
+        onCanPlay={() => {
+          // 成功加载一首就把连续失败计数清零，否则正常切歌几次后计数会误判成「整库都坏」
+          r2FailureStreakRef.current = 0;
+        }}
         onTimeUpdate={(event) => setCurrent(event.currentTarget.currentTime)}
         onEnded={() => {
           if (playlistMode) step(1);
@@ -218,7 +235,8 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
 
           const failedTrack = track;
           const mediaErrorCode = audio.error.code;
-          if (playlistMode && failedTrack && (mediaErrorCode === 2 || mediaErrorCode === 4)) {
+          // 只有网易云音源才需要「刷新直链」这套补救：R2 直链是静态对象，不会签名过期
+          if (!useR2 && playlistMode && failedTrack && (mediaErrorCode === 2 || mediaErrorCode === 4)) {
             if (refreshAttemptRef.current.playlistId !== playlistId) {
               refreshAttemptRef.current = { playlistId, attempted: false };
             }
@@ -256,6 +274,20 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
 
           playbackIntentRef.current = false;
           setPlaying(false);
+
+          // R2 模式下跳过坏曲目：桶里若有个别对象损坏/被删，不该让整个歌单卡在同一首。
+          // 连续失败计数防止「全部链接都坏」时无限切歌；成功加载一首就清零。
+          if (useR2 && playlistMode) {
+            if (r2FailureStreakRef.current >= tracks.length - 1) {
+              setError("音乐库当前没有可播放的曲目");
+              return;
+            }
+            r2FailureStreakRef.current += 1;
+            setError("该曲目无法播放，已跳到下一首");
+            setIndex((previous) => wrapIndex(previous, 1, tracks.length));
+            return;
+          }
+
           setError(playlistMode ? "该曲目无法播放，请手动切换" : "音频加载失败，请检查地址");
         }}
       />
