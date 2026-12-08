@@ -50,7 +50,7 @@ import {
   type AnimeStatusValue,
 } from "../services/bangumi";
 import { syncAnimeFromBangumi } from "../services/animeSync";
-import { ensureSiteSettingsTable, getSiteConfig, SITE_CONFIG_KEY } from "./siteConfig";
+import { ensureSiteSettingsTable, getSiteConfig, keepExistingSecrets, SITE_CONFIG_KEY } from "./siteConfig";
 import { seedDefaultNavItems } from "./navigation";
 
 type Variables = {
@@ -232,14 +232,15 @@ app.put("/site-config", async (c) => {
   const parsed = SiteConfigSchema.safeParse(await c.req.json());
   if (!parsed.success) return c.json({ code: 400, message: "站点配置参数不合法" }, 400);
 
-  const value = JSON.stringify(parsed.data);
+  const config = keepExistingSecrets(parsed.data, await getSiteConfig(db));
+  const value = JSON.stringify(config);
   await ensureSiteSettingsTable(db);
   await db
     .insert(schema.siteSettings)
     .values({ key: SITE_CONFIG_KEY, value, updatedAt: new Date() })
     .onConflictDoUpdate({ target: schema.siteSettings.key, set: { value, updatedAt: new Date() } });
 
-  return c.json(parsed.data);
+  return c.json(config);
 });
 
 app.get("/nav-items", async (c) => {

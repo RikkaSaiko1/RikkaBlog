@@ -278,7 +278,7 @@ export function SiteConfigManager() {
         </Section>
 
         <Section index="05" title="AI 配置" description="站点内 AI 功能共用 API 与模型，输出参数由服务商默认值决定。">
-          <Field label="API Key" help="仅在服务端加密保存。"><input type="password" value={form.aiConfig.apiKey} onChange={(e) => update("aiConfig", { ...form.aiConfig, apiKey: e.target.value })} /></Field>
+          <Field label="API Key" help="仅在服务端加密保存；留空保存表示保持原有 Key 不变。"><input type="password" value={form.aiConfig.apiKey} onChange={(e) => update("aiConfig", { ...form.aiConfig, apiKey: e.target.value })} /></Field>
           <Field label="Base URL"><input value={form.aiConfig.baseUrl} onChange={(e) => update("aiConfig", { ...form.aiConfig, baseUrl: e.target.value })} /></Field>
           <div className="model-fetch-row">
             <button className="button" type="button" disabled={modelsQuery.isFetching} onClick={() => void modelsQuery.refetch()}>
@@ -353,7 +353,7 @@ export function SiteConfigManager() {
           <Field
             label="和风天气 API Key"
             full
-            help="仅用于服务端天气请求，不会返回给访客。留空时使用 Cloudflare Worker Secret：QWEATHER_KEY。"
+            help="仅用于服务端天气请求，不会返回给访客。留空保存表示保持原有 Key 不变；库里没有时回退到 Cloudflare Worker Secret：QWEATHER_KEY。"
           >
             <input
               type="password"
@@ -388,7 +388,7 @@ export function SiteConfigManager() {
           <Field
             label="Access Token"
             full
-            help="选填。仅用于读取隐私收藏，不会返回给访客。留空时使用 Cloudflare Worker Secret：BANGUMI_TOKEN。"
+            help="选填。仅用于读取隐私收藏，不会返回给访客。留空保存表示保持原有 Token 不变；库里没有时回退到 Cloudflare Worker Secret：BANGUMI_TOKEN。"
           >
             <input
               type="password"
