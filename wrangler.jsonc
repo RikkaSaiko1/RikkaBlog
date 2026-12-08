@@ -39,8 +39,11 @@
 			"d1_databases": [
 				{
 					"binding": "DB",
+					// 刻意不写 database_id：wrangler 会按 database_name 在当前账号里
+					// 查找同名库并复用（输出里显示 env.DB (inherited)）；找不到才新建。
+					// 写死 id 会让 GitHub CI（部署到另一个账号）报 10181 database not found，
+					// 因为每个账号的 D1 实例 id 都不同。
 					"database_name": "rikka-blog-db",
-					"database_id": "07259a2a-0432-4599-baed-55e751455998",
 					"migrations_dir": "drizzle"
 				}
 			],
