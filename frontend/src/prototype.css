@@ -672,6 +672,8 @@ body.admin-mode #app {
 
 .toolbar-group {
   display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -3956,8 +3958,9 @@ body::before {
 [data-theme="light"] .diagnose-grid dd { color: #1e293b; }
 [data-theme="light"] .diagnose-grid dd.error-text { color: #d32029; }
 
-.admin-toolbar { padding: 12px; border-color: rgb(211 224 255 / 11%); border-radius: 16px; background: rgb(15 24 46 / 76%); }
+.admin-toolbar { padding: 12px; border-color: rgb(211 224 255 / 11%); border-radius: 16px; background: rgb(15 24 46 / 76%); flex-wrap: wrap; }
 .admin-toolbar .search-field { max-width: 520px; border-radius: 11px; background: rgb(4 10 24 / 36%); }
+.admin-toolbar > .toolbar-group { margin-left: auto; justify-content: flex-end; }
 .admin-filter-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: -8px 2px 13px; }
 .admin-filter-row > div { display: flex; flex-wrap: wrap; gap: 7px; }
 .admin-filter-row .chip { padding: 7px 10px; border-color: rgb(207 222 255 / 10%); background: transparent; font-size: 10px; }
@@ -4047,6 +4050,10 @@ body::before {
   .admin-heading-copy h1,
   .admin-heading-copy p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .admin-heading .admin-avatar-button { display: none; }
+  /* 工具栏在窄屏改为上下两行，避免右侧按钮组（+ 新增 等）被裁出视口 */
+  .admin-toolbar { align-items: stretch; flex-direction: column; }
+  .admin-toolbar .search-field { width: 100%; max-width: none; }
+  .admin-toolbar > .toolbar-group { margin-left: 0; justify-content: flex-start; }
   .form-grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .editor-side { grid-template-columns: 1fr; }
 }
@@ -4473,6 +4480,129 @@ body::before {
     min-width: 0;
     flex: 1;
     justify-content: flex-start;
+  }
+}
+
+/* 追番表格：窄屏（iPad mini 等）由横向滚动改为卡片堆叠，
+   否则 920px 的表格会把右侧「编辑 / 删除」推出可视区 */
+.admin-main .anime-table-responsive {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  container-name: anime-table;
+  container-type: inline-size;
+}
+
+.admin-main .anime-table-paper {
+  width: 100%;
+  min-width: 0;
+}
+
+.admin-main .anime-card-label {
+  display: none;
+}
+
+@container anime-table (max-width: 920px) {
+  .admin-main .anime-table-paper {
+    overflow-x: hidden;
+  }
+
+  .admin-main .admin-anime-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+  }
+
+  .admin-main .admin-anime-table > .MuiTableHead-root {
+    display: none;
+  }
+
+  .admin-main .admin-anime-table > .MuiTableBody-root {
+    display: grid;
+    width: 100%;
+    gap: 10px;
+  }
+
+  .admin-main .admin-anime-table .MuiTableRow-root.anime-table-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    margin: 0;
+    padding: 8px 12px;
+    border: 1px solid var(--admin-border, rgb(211 224 255 / 11%));
+    border-radius: 14px;
+    background: var(--admin-panel, rgb(14 23 44 / 82%));
+  }
+
+  .admin-main .admin-anime-table .anime-table-row > .MuiTableCell-body {
+    display: flex;
+    width: auto;
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 7px 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+  }
+
+  .admin-main .anime-card-label {
+    display: block;
+    color: var(--admin-muted, #72809e);
+    font: 800 9px/1.2 var(--font-mono);
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  /* 番剧名本身就是标题，独占整行且不再重复小标题 */
+  .admin-main .admin-anime-table .anime-table-row > .anime-col-title {
+    grid-column: 1 / -1;
+    padding-top: 2px;
+  }
+
+  .admin-main .admin-anime-table .anime-table-row > .anime-col-title > .anime-card-label {
+    display: none;
+  }
+
+  /* 季度 / 评分 / 排序在卡片里信息量最低，窄屏直接收起 */
+  .admin-main .admin-anime-table .anime-table-row > .anime-col-season,
+  .admin-main .admin-anime-table .anime-table-row > .anime-col-rating,
+  .admin-main .admin-anime-table .anime-table-row > .anime-col-sort {
+    display: none;
+  }
+
+  .admin-main .admin-anime-table .anime-table-row > .anime-col-status,
+  .admin-main .admin-anime-table .anime-table-row > .anime-col-progress {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 6px;
+    padding: 4px 0;
+  }
+
+  .admin-main .admin-anime-table .anime-table-row > .anime-col-actions {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 8px 0 0;
+    border-top: 1px solid var(--admin-border, rgb(211 224 255 / 11%));
+  }
+
+  .admin-main .admin-anime-table .anime-table-row > .anime-col-actions > .anime-card-label {
+    display: none;
+  }
+
+  .admin-main .anime-row-actions {
+    min-width: 0;
+    flex: 1;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .admin-main .admin-anime-table .MuiTableCell-body .MuiButton-root {
+    margin-left: 0;
   }
 }
 

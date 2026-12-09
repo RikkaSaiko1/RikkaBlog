@@ -455,108 +455,125 @@ export function AnimeManager() {
       <StateBlock loading={query.isLoading} error={query.error} empty={!query.isLoading && filtered.length === 0} />
 
       {filtered.length > 0 && (
-        <Paper variant="outlined">
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>番剧</TableCell>
-                <TableCell>季度</TableCell>
-                <TableCell>状态</TableCell>
-                <TableCell>进度</TableCell>
-                <TableCell>评分</TableCell>
-                <TableCell>排序</TableCell>
-                <TableCell align="right">操作</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {filtered.map((item) => (
-                <TableRow key={item.id} hover>
-                  <TableCell>
-                    <Stack spacing={0.25}>
-                      <Typography variant="body2" fontWeight={600}>
-                        {item.title}
-                      </Typography>
-                      {item.note && (
-                        <Typography variant="caption" color="text.secondary" noWrap sx={{ maxWidth: 320 }}>
-                          {item.note}
-                        </Typography>
-                      )}
-                    </Stack>
-                  </TableCell>
-                  <TableCell>{item.airDate || item.season || "—"}</TableCell>
-                  <TableCell>
-                    <StatusChip status={STATUS_LABEL[item.status]} />
-                  </TableCell>
-                  <TableCell>{progressLabel(item)}</TableCell>
-                  <TableCell>{item.ratingX10 === null ? "—" : (item.ratingX10 / 10).toFixed(1)}</TableCell>
-                  <TableCell>{item.sortOrder}</TableCell>
-                  <TableCell align="right">
-                    <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                      <Button
-                        size="small"
-                        variant="text"
-                        disabled={!canStepBack(item) || updateMutation.isPending}
-                        onClick={() => dropWatched(item)}
-                        title="退回到上一集"
-                      >
-                        −1 集
-                      </Button>
-                      <Button
-                        size="small"
-                        variant="text"
-                        disabled={item.status === "completed" || updateMutation.isPending}
-                        onClick={() => bumpWatched(item)}
-                        title="看到下一集"
-                      >
-                        +1 集
-                      </Button>
-                      <Button
-                        size="small"
-                        variant="text"
-                        startIcon={
-                          pushMutation.isPending && pushMutation.variables === item.id ? (
-                            <CircularProgress size={14} />
-                          ) : (
-                            <CloudUploadRounded fontSize="small" />
-                          )
-                        }
-                        disabled={item.bangumiId === null || pushMutation.isPending}
-                        onClick={() => pushToBangumi(item)}
-                        title={item.bangumiId === null ? "未关联 Bangumi 条目，无法推送" : "把状态、评分、进度写到 bgm.tv"}
-                      >
-                        推送
-                      </Button>
-                      <Button size="small" variant="text" startIcon={<EditRounded fontSize="small" />} onClick={() => openEdit(item)}>
-                        编辑
-                      </Button>
-                      <Button
-                        size="small"
-                        variant="text"
-                        color="error"
-                        startIcon={<DeleteOutlineRounded fontSize="small" />}
-                        disabled={deleteMutation.isPending}
-                        onClick={() => {
-                          setConfirmRequest({
-                            title: "删除番剧",
-                            description:
-                              item.bangumiId !== null
-                                ? `删除「${item.title}」？\n\n同时会取消 bgm.tv #${item.bangumiId} 上的收藏（不可撤销）。`
-                                : `删除「${item.title}」？此操作不可撤销。`,
-                            confirmLabel: "删除",
-                            danger: true,
-                            onConfirm: () => deleteMutation.mutate(item.id),
-                          });
-                        }}
-                      >
-                        删除
-                      </Button>
-                    </Stack>
-                  </TableCell>
+        <div className="anime-table-responsive">
+          <Paper variant="outlined" className="anime-table-paper">
+            <Table size="small" className="admin-anime-table">
+              <TableHead>
+                <TableRow>
+                  <TableCell className="anime-col-title">番剧</TableCell>
+                  <TableCell className="anime-col-season">季度</TableCell>
+                  <TableCell className="anime-col-status">状态</TableCell>
+                  <TableCell className="anime-col-progress">进度</TableCell>
+                  <TableCell className="anime-col-rating">评分</TableCell>
+                  <TableCell className="anime-col-sort">排序</TableCell>
+                  <TableCell align="right" className="anime-col-actions">操作</TableCell>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Paper>
+              </TableHead>
+              <TableBody>
+                {filtered.map((item) => (
+                  <TableRow key={item.id} hover className="anime-table-row">
+                    <TableCell className="anime-col-title">
+                      <span className="anime-card-label">番剧</span>
+                      <Stack spacing={0.25} sx={{ minWidth: 0 }}>
+                        <Typography variant="body2" fontWeight={600}>
+                          {item.title}
+                        </Typography>
+                        {item.note && (
+                          <Typography variant="caption" color="text.secondary" noWrap sx={{ maxWidth: 320 }}>
+                            {item.note}
+                          </Typography>
+                        )}
+                      </Stack>
+                    </TableCell>
+                    <TableCell className="anime-col-season">
+                      <span className="anime-card-label">季度</span>
+                      {item.airDate || item.season || "—"}
+                    </TableCell>
+                    <TableCell className="anime-col-status">
+                      <span className="anime-card-label">状态</span>
+                      <StatusChip status={STATUS_LABEL[item.status]} />
+                    </TableCell>
+                    <TableCell className="anime-col-progress">
+                      <span className="anime-card-label">进度</span>
+                      {progressLabel(item)}
+                    </TableCell>
+                    <TableCell className="anime-col-rating">
+                      <span className="anime-card-label">评分</span>
+                      {item.ratingX10 === null ? "—" : (item.ratingX10 / 10).toFixed(1)}
+                    </TableCell>
+                    <TableCell className="anime-col-sort">
+                      <span className="anime-card-label">排序</span>
+                      {item.sortOrder}
+                    </TableCell>
+                    <TableCell align="right" className="anime-col-actions">
+                      <span className="anime-card-label">操作</span>
+                      <Stack direction="row" spacing={0.5} justifyContent="flex-end" className="anime-row-actions">
+                        <Button
+                          size="small"
+                          variant="text"
+                          disabled={!canStepBack(item) || updateMutation.isPending}
+                          onClick={() => dropWatched(item)}
+                          title="退回到上一集"
+                        >
+                          −1 集
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="text"
+                          disabled={item.status === "completed" || updateMutation.isPending}
+                          onClick={() => bumpWatched(item)}
+                          title="看到下一集"
+                        >
+                          +1 集
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="text"
+                          startIcon={
+                            pushMutation.isPending && pushMutation.variables === item.id ? (
+                              <CircularProgress size={14} />
+                            ) : (
+                              <CloudUploadRounded fontSize="small" />
+                            )
+                          }
+                          disabled={item.bangumiId === null || pushMutation.isPending}
+                          onClick={() => pushToBangumi(item)}
+                          title={item.bangumiId === null ? "未关联 Bangumi 条目，无法推送" : "把状态、评分、进度写到 bgm.tv"}
+                        >
+                          推送
+                        </Button>
+                        <Button size="small" variant="text" startIcon={<EditRounded fontSize="small" />} onClick={() => openEdit(item)}>
+                          编辑
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="text"
+                          color="error"
+                          startIcon={<DeleteOutlineRounded fontSize="small" />}
+                          disabled={deleteMutation.isPending}
+                          onClick={() => {
+                            setConfirmRequest({
+                              title: "删除番剧",
+                              description:
+                                item.bangumiId !== null
+                                  ? `删除「${item.title}」？\n\n同时会取消 bgm.tv #${item.bangumiId} 上的收藏（不可撤销）。`
+                                  : `删除「${item.title}」？此操作不可撤销。`,
+                              confirmLabel: "删除",
+                              danger: true,
+                              onConfirm: () => deleteMutation.mutate(item.id),
+                            });
+                          }}
+                        >
+                          删除
+                        </Button>
+                      </Stack>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Paper>
+        </div>
       )}
 
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
