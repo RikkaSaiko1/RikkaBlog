@@ -272,8 +272,8 @@ export default function AnimePage() {
       <header className="page-heading">
         <div>
           <span className="eyebrow">ANIME / 追番</span>
-          <h1>正在追的番</h1>
-          <p>记录看到第几集，顺便留一句当时的想法。</p>
+          <h1>邪王のアニメ部屋</h1>
+          <p>记录看到第几集，顺便吐槽一下当时的想法。</p>
         </div>
         <span className="counter">{list.length} 部</span>
       </header>
