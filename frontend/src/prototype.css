@@ -2272,6 +2272,27 @@ body::before {
   transform: scale(0.97);
 }
 
+/* 播放/暂停图标也走「两个都渲染、CSS 切显隐」，理由同静音按钮。
+   MUI 会给 svg 注入单类样式，选择器必须带 .music-player-toggle 祖先才压得住。 */
+.music-player-toggle .music-player-toggle-play,
+.music-player-toggle .music-player-toggle-pause {
+  display: none;
+  grid-area: 1 / 1;
+}
+
+.music-player-toggle[aria-pressed="false"] .music-player-toggle-play {
+  display: block;
+}
+
+.music-player-toggle[aria-pressed="true"] .music-player-toggle-pause {
+  display: block;
+}
+
+.music-player-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+
 .music-player-skip {
   display: grid;
   width: 32px;
@@ -2296,6 +2317,14 @@ body::before {
 
 .music-player-skip:active {
   transform: scale(0.96);
+}
+
+/* 上一首/下一首用 SVG 而不是 ⏮/⏭ 文本字形：这两个码位在安卓 Chrome 上
+   会落到彩色 emoji 兼容字体，和相邻的 ▶ / ❚❚ 字号、基线、笔画粗细全对不上，
+   看起来像三套图标拼在一起。定死宽高，避免 MUI 默认的 1em 跟着字体缩放。 */
+.music-player-skip svg {
+  width: 18px;
+  height: 18px;
 }
 
 .music-player-volume {

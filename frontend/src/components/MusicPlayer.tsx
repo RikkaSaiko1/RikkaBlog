@@ -1,5 +1,13 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { PlaylistPlayRounded, VolumeOffRounded, VolumeUpRounded } from "@mui/icons-material";
+import {
+  PauseRounded,
+  PlayArrowRounded,
+  PlaylistPlayRounded,
+  SkipNextRounded,
+  SkipPreviousRounded,
+  VolumeOffRounded,
+  VolumeUpRounded,
+} from "@mui/icons-material";
 import { LIST_ANIM_MS, useMusicPlayer } from "./musicPlayerContext";
 
 function formatClock(seconds: number) {
@@ -283,7 +291,7 @@ const MusicPlayerCard = memo(function MusicPlayerCard() {
         <div className="music-player-controls">
           {playlistMode && (
             <button type="button" className="music-player-skip" aria-label="上一首" onClick={() => step(-1)}>
-              ⏮
+              <SkipPreviousRounded fontSize="inherit" />
             </button>
           )}
           <button
@@ -293,11 +301,14 @@ const MusicPlayerCard = memo(function MusicPlayerCard() {
             aria-pressed={playing}
             onClick={toggle}
           >
-            {playing ? "❚❚" : "▶"}
+            {/* 两个图标常驻 DOM、靠 CSS 切换显隐：换组件要卸载/重挂整棵 SVG，
+                在 backdrop-filter 祖先里会闪出一层未裁剪的模糊矩形。 */}
+            <PlayArrowRounded className="music-player-toggle-play" fontSize="inherit" />
+            <PauseRounded className="music-player-toggle-pause" fontSize="inherit" />
           </button>
           {playlistMode && (
             <button type="button" className="music-player-skip" aria-label="下一首" onClick={() => step(1)}>
-              ⏭
+              <SkipNextRounded fontSize="inherit" />
             </button>
           )}
           <div className="music-player-volume">
